@@ -73,6 +73,20 @@ describe('evaluate: rule order', () => {
     expect(report.ok).toBe(false);
   });
 
+  it('puts secrets between the path rules and the limits', () => {
+    const token = 'ghp_' + 'a'.repeat(36);
+    const leaky: ChangedFile = { ...file('src/a.ts'), addedLines: [{ line: 3, text: token }] };
+    const files = [leaky, file('go.mod'), ...Array.from({ length: 16 }, (_, i) => file(`f${i}.ts`))];
+    const report = evaluate(input(files, 'protected: [go.mod]\n'));
+    expect(report.findings.map((f) => f.rule)).toEqual(['paths/protected', 'secrets/github-token', 'limits/max-files']);
+  });
+
+  it('keeps failing for a secret when the change is approved', () => {
+    const leaky: ChangedFile = { ...file('src/a.ts'), addedLines: [{ line: 1, text: 'ghp_' + 'a'.repeat(36) }] };
+    const report = evaluate({ ...input([leaky]), approved: true });
+    expect(report.ok).toBe(false);
+  });
+
   it('keeps failing for a never-read file when the change is approved', () => {
     const report = evaluate({ ...input([file('go.mod'), file('.env')], 'protected: [go.mod]\nnever_read: [.env]\n'), approved: true });
     expect(report.findings.map((f) => f.rule)).toEqual(['paths/never-read']);

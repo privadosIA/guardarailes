@@ -58,7 +58,13 @@ order (rule, then file, then line), so the same change gives the same report.
 | `limits/max-lines` | error | Added plus deleted lines exceed `limits.max_lines` | available |
 | `paths/never-read` | error | A never-read file is added, modified or renamed onto (approval does not lift it) | available |
 | `paths/protected` | error | A protected file is changed, renamed or deleted without approval | available |
-| `secrets/<type>` | error | An added line contains a secret | planned |
+| `secrets/private-key` | error | An added line starts a private key block | available |
+| `secrets/aws-access-key` | error | An added line contains an AWS access key id | available |
+| `secrets/github-token` | error | An added line contains a GitHub token | available |
+| `secrets/gitlab-token` | error | An added line contains a GitLab token | available |
+| `secrets/slack-token` | error | An added line contains a Slack token | available |
+| `secrets/llm-api-key` | error | An added line contains an OpenAI- or Anthropic-style API key | available |
+| `secrets/generic-assignment` | error | An added line assigns a 16+ character value to `api_key`, `secret`, `token` or `password` | available |
 | `checks/failed` | error | A project check fails | planned |
 
 Binary files add no lines. Files matching `limits.ignore` (such as `package-lock.json`) are left out
@@ -96,9 +102,29 @@ Every rule that takes globs (`limits.ignore`, `protected`, `never_read`, `secret
 `free`, and which pattern matched. The Claude Code hook and the MCP server use it to decide before
 the agent touches a file.
 
+### Secret detection
+
+Agents copy keys from examples, command output or a `.env` into code and tests, and a secret that
+reaches a commit has to be rotated even if it is deleted later.
+
+- Only **added lines** are scanned. Deleted lines and binary files are not.
+- There is **one finding per line**: the first detector that matches, in the order of the table above.
+- The report **never repeats the secret or the line**, because reports end up in CI logs and in the
+  agent's context. The message shows the first four characters of what matched followed by `****`
+  (`ghp_****`); for a private key it only says `private key block`.
+- Approval does **not** lift these findings.
+- `secrets.enabled: false` (or `secrets: false`) turns the rule off, and `secrets.ignore` lists
+  globs to skip, such as `test/fixtures/**`.
+- **There is no inline comment to skip a line.** An agent could write it itself, so the only
+  exclusions are in `.ai-guard.yml`, which is always protected and needs human approval to change.
+- The generic detector ignores template values such as `token: "{{ .Values.token }}"`, and a secret
+  split across two lines is not detected. There is no entropy-based detection.
+
+Tip for your own tests: build fake tokens from parts (`'ghp_' + 'a'.repeat(36)`) so your repository
+does not contain strings that look like real secrets to other scanners.
+
 ### Planned rules
 
-- **Secret detection:** looks only at added lines, and masks the value in its own output.
 - **Project checks:** per-language commands (`gofmt`, `eslint`, `tsc`, ...) run on the changed
   files, without a shell and with a timeout.
 
@@ -229,7 +255,7 @@ each one before starting the next.
 | 03 | add-diff-parser | Unified git diff parser (done) |
 | 04 | add-change-limits | Finding/report model, `evaluate`, size limits (done) |
 | 05 | add-path-policy | Protected and never-read paths (done) |
-| 06 | add-secret-detection | Secret detection on added lines |
+| 06 | add-secret-detection | Secret detection on added lines (done) |
 | 07 | add-check-planning | Which command runs for which file |
 | 08 | add-cli-check | `ai-guard check` |
 | 09 | add-check-runner | Running the project checks safely |
