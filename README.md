@@ -10,11 +10,11 @@ them from every place the agent (or a person in a hurry) could bypass:
 | --- | --- | --- |
 | CLI `ai-guard check` | On demand, or from a pre-commit hook | available |
 | Claude Code hook | Before and after each tool call of the agent | available |
-| GitLab CI template | In the merge request pipeline | planned |
+| GitLab CI template | In the merge request pipeline | available, see [docs/gitlab.md](docs/gitlab.md) |
 | MCP server | When any MCP-capable agent calls its tools | planned |
 
-> **Status: in development.** The rules, `ai-guard check`, the project checks and the Claude Code
-> integration work. The GitLab CI template and the MCP server are still being added, one OpenSpec
+> **Status: in development.** The rules, `ai-guard check`, the project checks, the Claude Code
+> integration and the GitLab CI template work. The MCP server is still being added, one OpenSpec
 > change at a time (see [Roadmap](#roadmap)).
 
 ## How it works
@@ -256,7 +256,8 @@ text and can be anything your repository runs.
 ## CLI
 
 ```sh
-ai-guard check [--staged | --base <ref>] [--file <path>] [--config <path>] [--approved] [--format text|json]
+ai-guard check [--staged | --base <ref>] [--file <path>] [--config <path>] [--approved | --approval-labels <list>]
+               [--codequality <path>] [--no-checks] [--format text|json]
 ```
 
 `ai-guard check` gets the diff with git, applies the `.ai-guard.yml` of the repository and reports.
@@ -272,6 +273,12 @@ It is the one command behind every entry point: only the origin of the diff chan
   repository root, or absolute inside the repository.
 - `--config <path>` uses another configuration (relative to the current folder). By default it is
   `.ai-guard.yml` in the repository root, and it is required.
+- `--approval-labels <list>` takes the labels of a merge request, separated by commas (GitLab's
+  `CI_MERGE_REQUEST_LABELS`), and approves the change if one of them is **exactly** `approval.label`
+  of the configuration. It combines with `--approved` and `AI_GUARD_APPROVED` (any of them approves).
+- `--codequality <path>` also writes a [GitLab Code Quality](docs/gitlab.md) report to `<path>`: one
+  entry per finding, written even when the check fails, and an empty list when the command cannot run
+  (exit code `2`). If the report cannot be written, that is an error too.
 - `--no-checks` does not run the commands of `checks`, only the rules on the diff (see
   [Running the project checks](#running-the-project-checks)).
 - `--approved`, or the environment variable `AI_GUARD_APPROVED=true` (any case, nothing else counts),
@@ -444,10 +451,14 @@ each one before starting the next.
 | 08 | add-cli-check | `ai-guard check` (done) |
 | 09 | add-check-runner | Running the project checks safely (done) |
 | 10 | add-claude-code-integration | `ai-guard hook claude` and `ai-guard init` (done) |
-| 11 | add-gitlab-ci-template | GitLab CI template, approval labels, Code Quality report |
+| 11 | add-gitlab-ci-template | GitLab CI template, approval labels, Code Quality report (done) |
 | 12 | add-mcp-server | `get_policy`, `check_change`, `apply_patch` |
 
 ## Documentation
 
-User documentation (installation, configuration reference, setting up each entry point) will be
-written in English under `docs/` as the rules and entry points land.
+User documentation is written in English under `docs/` as each entry point lands:
+
+- [GitLab CI](docs/gitlab.md): publishing ai-guard, including the template, approving with a label,
+  making the job mandatory.
+
+The configuration reference, the rules and the CLI are described above in this README.

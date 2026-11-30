@@ -1,0 +1,40 @@
+# ai-guard for GitLab CI: the hard gate for merge requests.
+#
+# Include it from your project and pin `ref` to a tag (see docs/gitlab.md):
+#
+#   include:
+#     - project: "<group>/ai-guard"
+#       ref: "v0.1.0"
+#       file: "templates/gitlab/ai-guard.gitlab-ci.yml"
+#
+# The job runs only in merge request pipelines and checks what the merge request changes, from its
+# merge base. It fails when the change breaks a rule of the repository's .ai-guard.yml, so with
+# "Pipelines must succeed" turned on it cannot be merged.
+#
+# Approval: a person approves by adding the label named in `approval.label` of .ai-guard.yml
+# (default "guard-approved") to the merge request, and then re-running the pipeline.
+#
+# Change these variables in your project, not this file.
+
+variables:
+  # Image that runs the job. It needs Node.js 22 or later, and whatever your `checks` commands use.
+  AI_GUARD_IMAGE: "node:22"
+  # What `npx` installs: the name of the package, with a version for a scoped one ("@group/ai-guard@0.1.0").
+  AI_GUARD_PACKAGE: "ai-guard"
+  # Extra options for `ai-guard check`, for example "--no-checks". Split on spaces, no quoting.
+  AI_GUARD_ARGS: ""
+
+ai-guard:
+  stage: test
+  image: $AI_GUARD_IMAGE
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    # The merge base is usually far behind the tip, so the whole history is needed.
+    GIT_DEPTH: "0"
+  script:
+    - npx --yes "$AI_GUARD_PACKAGE" check --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --approval-labels "$CI_MERGE_REQUEST_LABELS" --codequality gl-code-quality-report.json $AI_GUARD_ARGS
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json

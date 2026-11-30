@@ -2,7 +2,8 @@ import path from 'node:path';
 import { loadConfigFile } from '../adapters/config-file.js';
 import { createGit, toRepoPath, type DiffSource, type Git } from '../adapters/git.js';
 import { runChecks, runProcess, type RunProcess } from '../adapters/run-checks.js';
-import { evaluate, parseDiff, planChecks, type Finding, type Report } from '../core/index.js';
+import { evaluate, parseDiff, planChecks, type Config, type Finding, type Report } from '../core/index.js';
+import { writeCodeQuality } from './codequality.js';
 
 export type OutputFormat = 'text' | 'json';
 
@@ -16,7 +17,17 @@ export type CheckOptions = {
   /** Path of the configuration; by default `.ai-guard.yml` in the repository root. */
   config?: string;
   approved: boolean;
+  /**
+   * Comma-separated labels of the merge request (GitLab's `CI_MERGE_REQUEST_LABELS`): the change is
+   * approved if one of them is exactly `approval.label` of the configuration.
+   */
+  approvalLabels?: string;
   format: OutputFormat;
+  /**
+   * Also write a GitLab Code Quality report to this path (relative to the current folder): always,
+   * even when the check fails, and an empty one if the command cannot run (exit code 2).
+   */
+  codequality?: string;
   /** Do not run the project checks, only the rules on the diff. */
   noChecks?: boolean;
   /**
@@ -77,8 +88,14 @@ export function escapeControl(text: string): string {
   return escaped;
 }
 
-function isApproved(options: CheckOptions, env: NodeJS.ProcessEnv): boolean {
-  return options.approved || /^true$/i.test(env['AI_GUARD_APPROVED'] ?? '');
+/** Whether `labels` (comma-separated) contains exactly `label`. Case matters: `Guard-Approved` is another label. */
+function hasLabel(labels: string | undefined, label: string): boolean {
+  return labels !== undefined && labels.split(',').some((candidate) => candidate.trim() === label);
+}
+
+/** A person approved if they said so with the flag or the variable, or labelled the merge request. */
+function isApproved(options: CheckOptions, env: NodeJS.ProcessEnv, config: Config): boolean {
+  return options.approved || /^true$/i.test(env['AI_GUARD_APPROVED'] ?? '') || hasLabel(options.approvalLabels, config.approval.label);
 }
 
 function describeFinding(finding: Finding): string {
@@ -155,7 +172,7 @@ export async function collectReport(options: CheckOptions, deps: CheckDeps): Pro
     throw new CheckFailure(['ai-guard: Could not understand the output of git diff']);
   }
 
-  const diffReport = evaluate({ config, files, approved: isApproved(options, deps.env) });
+  const diffReport = evaluate({ config, files, approved: isApproved(options, deps.env, config) });
   const findings = [...diffReport.findings];
 
   if (options.noChecks !== true) {
@@ -204,10 +221,14 @@ function blocksChecks(report: Report): boolean {
  * anything that prevents it from getting the diff or the configuration is exit code 2, never "passed".
  */
 export async function runCheck(options: CheckOptions, deps: CheckDeps): Promise<CheckResult> {
+  const reportFile = options.codequality === undefined ? undefined : path.resolve(deps.cwd, options.codequality);
   try {
     const { report, stats } = await collectReport(options, deps);
+    // A report that cannot be written is an error: a pipeline must not look fine without its report.
+    if (reportFile !== undefined) await writeCodeQuality(reportFile, report.findings);
     return { exitCode: report.ok ? 0 : 1, stdout: renderReport(report, stats, options.format), stderr: '' };
   } catch (error) {
+    if (reportFile !== undefined) await writeCodeQuality(reportFile, []).catch(() => undefined);
     return failureResult(error, options.format);
   }
 }

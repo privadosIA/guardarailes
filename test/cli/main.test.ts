@@ -103,4 +103,17 @@ describe('main', () => {
     const event = JSON.stringify({ hook_event_name: 'Stop' });
     expect(await run(['hook', 'claude'], event)).toEqual({ code: 0, stdout: '', stderr: '' });
   });
+
+  it('accepts --approval-labels, also with an empty value as GitLab gives it without labels', async () => {
+    // Outside a repository both end in exit 2, but the options themselves must be accepted.
+    const labelled = await run(['check', '--approval-labels', 'bug,guard-approved', '--base', 'main']);
+    expect(labelled.stderr).not.toContain('Unknown option');
+    const empty = await run(['check', '--approval-labels', '']);
+    expect(empty.stderr).not.toContain('Unknown option');
+    expect(empty.stderr).not.toContain('argument missing');
+  });
+
+  it('lists the approval label option in the help of check', async () => {
+    expect((await run(['check', '--help'])).stdout).toContain('--approval-labels');
+  });
 });

@@ -45,6 +45,11 @@ Options:
   --file <path>      Limit the check to one file (relative to the repository root, or absolute)
   --config <path>    Use this configuration instead of <root>/.ai-guard.yml
   --approved         The change was approved by a person (same as AI_GUARD_APPROVED=true)
+  --approval-labels <list>
+                     Comma-separated labels of the merge request: approved if one is exactly
+                     the "approval.label" of .ai-guard.yml (GitLab: "$CI_MERGE_REQUEST_LABELS")
+  --codequality <path>
+                     Also write a GitLab Code Quality report to <path>, even if the check fails
   --no-checks        Do not run the commands of "checks" in .ai-guard.yml, only the rules on the diff
   --format <format>  "text" (default) or "json"
   --help             Show this help
@@ -85,6 +90,8 @@ async function check(args: string[], io: Io): Promise<number> {
         file: { type: 'string' },
         config: { type: 'string' },
         approved: { type: 'boolean' },
+        'approval-labels': { type: 'string' },
+        codequality: { type: 'string' },
         'no-checks': { type: 'boolean' },
         format: { type: 'string' },
         help: { type: 'boolean' },
@@ -116,6 +123,8 @@ async function check(args: string[], io: Io): Promise<number> {
       ...(values.file === undefined ? {} : { file: values.file }),
       ...(values.config === undefined ? {} : { config: values.config }),
       approved: values.approved === true,
+      ...(values['approval-labels'] === undefined ? {} : { approvalLabels: values['approval-labels'] }),
+      ...(values.codequality === undefined ? {} : { codequality: values.codequality }),
       noChecks: values['no-checks'] === true,
       format: format as OutputFormat,
     },

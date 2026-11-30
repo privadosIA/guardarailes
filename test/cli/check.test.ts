@@ -705,3 +705,63 @@ describe('check: checksFile (internal option of the hook)', () => {
     expect(calls).toHaveLength(4);
   });
 });
+
+describe('check: approval by merge request label', () => {
+  const touchGoMod = (r: TempRepo): void => r.write('go.mod', 'module y\n');
+
+  it('approves when the list contains the configured label', async () => {
+    const r = repo();
+    touchGoMod(r);
+    expect((await check(r, { approvalLabels: 'bug,guard-approved' })).exitCode).toBe(0);
+  });
+
+  it('does not approve with a label that only looks like it', async () => {
+    const r = repo();
+    touchGoMod(r);
+    for (const labels of ['guard-approved-later', 'not-guard-approved', 'guard-approve', 'Guard-Approved', 'GUARD-APPROVED', 'guard', '']) {
+      expect((await check(r, { approvalLabels: labels })).exitCode).toBe(1);
+    }
+  });
+
+  it('uses the label of the configuration, not a fixed one', async () => {
+    const r = repo('protected: [go.mod]\napproval:\n  label: ia-ok\n');
+    touchGoMod(r);
+    expect((await check(r, { approvalLabels: 'guard-approved' })).exitCode).toBe(1);
+    expect((await check(r, { approvalLabels: 'x,ia-ok' })).exitCode).toBe(0);
+  });
+
+  it('ignores spaces around the labels of the list', async () => {
+    const r = repo();
+    touchGoMod(r);
+    expect((await check(r, { approvalLabels: 'bug, guard-approved , feature' })).exitCode).toBe(0);
+  });
+
+  it('works with a label that GitLab writes as a scoped label', async () => {
+    const r = repo('protected: [go.mod]\napproval:\n  label: "review::approved"\n');
+    touchGoMod(r);
+    expect((await check(r, { approvalLabels: 'review::approved' })).exitCode).toBe(0);
+    expect((await check(r, { approvalLabels: 'review::pending' })).exitCode).toBe(1);
+  });
+
+  it('is combined with the flag and the variable: any of them approves', async () => {
+    const r = repo();
+    touchGoMod(r);
+    expect((await check(r, { approvalLabels: 'bug' }, { AI_GUARD_APPROVED: 'true' })).exitCode).toBe(0);
+    expect((await check(r, { approvalLabels: 'bug', approved: true })).exitCode).toBe(0);
+  });
+
+  it('does not lift a secret, as no approval does', async () => {
+    const r = repo();
+    r.write('src/new.ts', `${GITHUB_TOKEN}\n`);
+    expect((await check(r, { approvalLabels: 'guard-approved' })).exitCode).toBe(1);
+  });
+
+  it('applies to a base diff, which is how CI uses it', async () => {
+    const r = repo();
+    r.git('checkout', '-q', '-b', 'feature');
+    touchGoMod(r);
+    r.commit('change go.mod');
+    expect((await check(r, { base: 'main' })).exitCode).toBe(1);
+    expect((await check(r, { base: 'main', approvalLabels: 'guard-approved' })).exitCode).toBe(0);
+  });
+});
