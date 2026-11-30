@@ -11,11 +11,11 @@ them from every place the agent (or a person in a hurry) could bypass:
 | CLI `ai-guard check` | On demand, or from a pre-commit hook | available |
 | Claude Code hook | Before and after each tool call of the agent | available |
 | GitLab CI template | In the merge request pipeline | available, see [docs/gitlab.md](docs/gitlab.md) |
-| MCP server | When any MCP-capable agent calls its tools | planned |
+| MCP server | When any MCP-capable agent calls its tools | available |
 
-> **Status: in development.** The rules, `ai-guard check`, the project checks, the Claude Code
-> integration and the GitLab CI template work. The MCP server is still being added, one OpenSpec
-> change at a time (see [Roadmap](#roadmap)).
+> **Status: in development.** The rules and the four entry points work: the CLI, the Claude Code
+> hook, the GitLab CI template and the MCP server. The package is not published yet (see
+> [docs/gitlab.md](docs/gitlab.md) for how to publish it in your GitLab).
 
 ## How it works
 
@@ -397,6 +397,88 @@ yourself.
   see it. Add `Bash(...)` deny rules of your own to `permissions.deny` for the commands that matter
   in your project. The hard gate is still the CI job.
 
+## MCP server
+
+The hooks exist only in Claude Code and the CI arrives late. An MCP server gives the same rules to any
+agent that speaks MCP, and lets it do two things the others cannot: ask for the policy **before**
+acting, and apply changes through a tool that **validates the patch before writing it**, so the agent
+cannot go beyond what is allowed.
+
+```sh
+ai-guard mcp        # serves MCP over stdio for the repository of the current folder
+```
+
+It exits with code `2` outside a git repository. The repository root is fixed when it starts, and the
+configuration is read again on every call. To register it in Claude Code (ai-guard has to be installed
+in the project):
+
+```sh
+claude mcp add ai-guard -- npx --no-install ai-guard mcp
+```
+
+or in the `.mcp.json` of the project:
+
+```json
+{ "mcpServers": { "ai-guard": { "command": "npx", "args": ["--no-install", "ai-guard", "mcp"] } } }
+```
+
+Every answer is a single text block with JSON. A failure of the tool (bad arguments, no configuration,
+git error) is marked as an error and carries `{"error": "..."}`. A report that does not pass is **not**
+an error.
+
+### `get_policy`
+
+`{ path? }` returns `{ limits, protected, never_read, approval_label }`, with `.ai-guard.yml` always in
+`protected`. With `path` it returns `{ path, access, pattern? }`, where `access` is `never-read`,
+`protected` or `free`. A path outside the repository is `free` and comes with
+`inside_repository: false`.
+
+### `check_change`
+
+`{ source?, base?, file?, run_checks? }` returns the same report as `ai-guard check --format json`:
+`{ ok, findings, stats }`. `source` is `worktree` (default) or `staged`; `base` is a ref; they cannot be
+combined. `run_checks: false` skips the commands of `checks`. **The change is never approved here**,
+whatever the environment says.
+
+### `apply_patch`
+
+`{ patch }` applies a unified diff to the working tree, but only if it follows every rule. It is
+**closed by default**: whatever it cannot vouch for, it does not write. A patch is refused, with
+nothing written, if it:
+
+- is empty, is not a diff, or is larger than 1 MiB (`patch/empty`, `patch/too-large`);
+- touches a path outside the repository, inside `.git` (at any depth, in any case), or not in its
+  normal form such as `./a` or `a//b` (`patch/invalid-path`);
+- makes git touch a path that ai-guard did not see in the patch (`patch/invalid-path`): the paths that
+  git itself would write (`git apply --numstat`) must be the ones ai-guard checked;
+- names a tracked file in a different case, such as `GO.MOD` for `go.mod`, because on a filesystem that
+  ignores case (macOS, Windows) it would write into `go.mod` and get past the patterns;
+- changes a protected path or `.ai-guard.yml` (`paths/protected`, with the message *ask a person to make
+  this change*), touches a never-read path, or adds a secret;
+- would take the **whole** change over the limits, counting what is already changed in the working tree
+  plus the patch, where a file that is in both counts once;
+- does not apply (`patch/apply-failed`). `git apply` is all or nothing.
+
+A refusal is `{ applied: false, findings }`. If the patch passes, it is applied with
+`git apply --check` followed by `git apply` (no shell), and the answer is `{ applied: true, report }`:
+the result of the `checks.on_edit` commands of the files it touched. If they fail, **the patch stays
+applied**, and the agent fixes it with another one. The change is left in the working tree, not staged.
+
+Send the patch as `git diff` writes it, with its context lines: `git apply` cannot place a patch written
+with `-U0`.
+
+### What it does not do
+
+- **The agent can never approve its own change.** Protected paths cannot be approved from here: the
+  agent has to ask a person, who makes the change or approves it in the merge request.
+- **It does not replace the edit tools of the agent.** `apply_patch` is an extra path. To make a project
+  use it, deny the edit tools in the settings of Claude Code, for example `"deny": ["Edit", "Write",
+  "MultiEdit", "NotebookEdit"]`. The hooks and the CI keep working either way.
+- **Shell commands are out of reach**, as with the hooks: `sed -i` or `cat > file` in a `Bash` command
+  does not go through it.
+- Stdio only, one client per server, and no authentication: it is a local process that the agent
+  starts.
+
 ## Requirements
 
 - Node.js 22 or later
@@ -452,7 +534,7 @@ each one before starting the next.
 | 09 | add-check-runner | Running the project checks safely (done) |
 | 10 | add-claude-code-integration | `ai-guard hook claude` and `ai-guard init` (done) |
 | 11 | add-gitlab-ci-template | GitLab CI template, approval labels, Code Quality report (done) |
-| 12 | add-mcp-server | `get_policy`, `check_change`, `apply_patch` |
+| 12 | add-mcp-server | `get_policy`, `check_change`, `apply_patch` (done) |
 
 ## Documentation
 

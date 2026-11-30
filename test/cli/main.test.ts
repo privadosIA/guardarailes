@@ -116,4 +116,15 @@ describe('main', () => {
   it('lists the approval label option in the help of check', async () => {
     expect((await run(['check', '--help'])).stdout).toContain('--approval-labels');
   });
+
+  it('prints the usage of mcp with --help and exits 2 for other arguments', async () => {
+    const help = await run(['mcp', '--help']);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain('ai-guard mcp');
+    expect((await run(['mcp', '--nope'])).code).toBe(2);
+  });
+
+  it('lists mcp in the help', async () => {
+    expect((await run(['--help'])).stdout).toContain('ai-guard mcp');
+  });
 });

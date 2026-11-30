@@ -51,12 +51,25 @@ export type Git = {
   diff(root: string, source: DiffSource, file?: string): Promise<string>;
 };
 
+/** What the MCP server needs to apply a patch. */
+export type GitPatch = {
+  /**
+   * The paths git itself would touch if it applied `patch` (`git apply --numstat -z`). Compare them with
+   * what ai-guard understood of the patch: they must be the same. Throws `GitError` if git cannot read it.
+   */
+  patchPaths(root: string, patch: string): Promise<string[]>;
+  /** Every path tracked by git, relative to the root. */
+  trackedPaths(root: string): Promise<string[]>;
+  /** `git apply --check` (writes nothing) or `git apply`, with the patch on stdin. */
+  applyPatch(root: string, patch: string, mode: 'check' | 'apply'): Promise<{ ok: true } | { ok: false; error: string }>;
+};
+
 type Result = { stdout: string; stderr: string; exitCode: number };
 
 /** `execFile`, never a shell. Resolves with the exit code of git; rejects if git could not run. */
-function exec(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Result> {
+function exec(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string): Promise<Result> {
   return new Promise((resolve, reject) => {
-    execFile('git', [...GLOBAL_FLAGS, ...args], { cwd, env, maxBuffer: MAX_BUFFER, encoding: 'utf8' }, (error, stdout, stderr) => {
+    const child = execFile('git', [...GLOBAL_FLAGS, ...args], { cwd, env, maxBuffer: MAX_BUFFER, encoding: 'utf8' }, (error, stdout, stderr) => {
       if (error === null) {
         resolve({ stdout, stderr, exitCode: 0 });
         return;
@@ -70,6 +83,11 @@ function exec(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Resu
         reject(new GitError(`git could not be run: ${error.message}`));
       }
     });
+    if (input !== undefined) {
+      // If git stops reading early (a patch it rejects at once) writing the rest fails: that is not an error here.
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(input);
+    }
   });
 }
 
@@ -77,8 +95,29 @@ function fail(what: string, result: Result): GitError {
   return new GitError(`${what} failed: ${result.stderr.trim() || `exit code ${result.exitCode}`}`);
 }
 
-export function createGit(env: NodeJS.ProcessEnv = process.env): Git {
-  const run = (args: string[], cwd: string): Promise<Result> => exec(args, cwd, env);
+/** Paths from the output of `git apply --numstat -z`: `added TAB deleted TAB path NUL`, and for a rename `... TAB NUL old NUL new NUL`. */
+export function parseNumstatPaths(output: string): string[] {
+  const tokens = output.split('\0');
+  const paths: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i] as string;
+    if (token === '') continue;
+    const fields = token.split('\t');
+    if (fields.length < 3) continue;
+    const path = fields.slice(2).join('\t');
+    if (path !== '') {
+      paths.push(path);
+    } else {
+      // A rename or a copy: the two paths come as the next two tokens.
+      paths.push(...tokens.slice(i + 1, i + 3).filter((entry) => entry !== ''));
+      i += 2;
+    }
+  }
+  return paths;
+}
+
+export function createGit(env: NodeJS.ProcessEnv = process.env): Git & GitPatch {
+  const run = (args: string[], cwd: string, input?: string): Promise<Result> => exec(args, cwd, env, input);
 
   async function head(root: string): Promise<string> {
     const result = await run(['rev-parse', '--verify', '--quiet', 'HEAD'], root);
@@ -113,6 +152,24 @@ export function createGit(env: NodeJS.ProcessEnv = process.env): Git {
   }
 
   return {
+    async patchPaths(root, patch) {
+      const result = await run(['apply', '--numstat', '-z'], root, patch);
+      if (result.exitCode !== 0) throw fail('git apply --numstat', result);
+      return parseNumstatPaths(result.stdout);
+    },
+
+    async trackedPaths(root) {
+      const result = await run(['ls-files', '-z'], root);
+      if (result.exitCode !== 0) throw fail('git ls-files', result);
+      return result.stdout.split('\0').filter((entry) => entry !== '');
+    },
+
+    async applyPatch(root, patch, mode) {
+      const result = await run(mode === 'check' ? ['apply', '--check'] : ['apply'], root, patch);
+      if (result.exitCode === 0) return { ok: true };
+      return { ok: false, error: result.stderr.trim() || `git apply exited with code ${result.exitCode}` };
+    },
+
     async toplevel(cwd) {
       const result = await run(['rev-parse', '--show-toplevel'], cwd);
       if (result.exitCode !== 0) throw new GitError('Not a git repository');

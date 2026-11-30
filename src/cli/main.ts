@@ -12,6 +12,7 @@ Usage:
   ai-guard check [options]   Check a change against .ai-guard.yml
   ai-guard init [options]    Create .ai-guard.yml and set up Claude Code (permissions and hooks)
   ai-guard hook claude       Answer a Claude Code hook event (JSON on stdin)
+  ai-guard mcp               Serve the rules to any agent over MCP (stdio)
   ai-guard --version         Print the version and exit
   ai-guard --help            Show this help and exit
 
@@ -163,6 +164,21 @@ async function init(args: string[], io: Io): Promise<number> {
   return result.exitCode;
 }
 
+async function mcp(args: string[], io: Io): Promise<number> {
+  const usage = 'Usage: ai-guard mcp (serves MCP on stdio for the repository of the current folder)\n';
+  if (args.length === 1 && args[0] === '--help') {
+    io.stdout(usage);
+    return 0;
+  }
+  if (args.length > 0) {
+    io.stderr(usage);
+    return 2;
+  }
+  // Loaded only here: the other commands do not need the SDK.
+  const { runMcp } = await import('../mcp/start.js');
+  return runMcp({ cwd: io.cwd, env: io.env, stderr: io.stderr });
+}
+
 async function hook(args: string[], io: Io): Promise<number> {
   if (args.length !== 1 || args[0] !== 'claude') {
     io.stderr('Usage: ai-guard hook claude (reads the hook event as JSON on stdin)\n');
@@ -187,6 +203,7 @@ export async function main(argv: string[], overrides: Partial<Io> = {}): Promise
   if (argv[0] === 'check') return check(argv.slice(1), io);
   if (argv[0] === 'init') return init(argv.slice(1), io);
   if (argv[0] === 'hook') return hook(argv.slice(1), io);
+  if (argv[0] === 'mcp') return mcp(argv.slice(1), io);
 
   let values;
   try {
