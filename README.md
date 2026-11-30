@@ -8,13 +8,13 @@ them from every place the agent (or a person in a hurry) could bypass:
 
 | Entry point | When it runs | Status |
 | --- | --- | --- |
-| CLI `ai-guard check` | On demand, or from a pre-commit hook | available (without project checks yet) |
+| CLI `ai-guard check` | On demand, or from a pre-commit hook | available |
 | Claude Code hook | Before and after each tool call of the agent | planned |
 | GitLab CI template | In the merge request pipeline | planned |
 | MCP server | When any MCP-capable agent calls its tools | planned |
 
-> **Status: in development.** The core rules and `ai-guard check` work. Running the project checks,
-> the Claude Code hook, the GitLab CI template and the MCP server are still being added, one
+> **Status: in development.** The rules, `ai-guard check` and the execution of the project checks
+> work. The Claude Code hook, the GitLab CI template and the MCP server are still being added, one
 > OpenSpec change at a time (see [Roadmap](#roadmap)).
 
 ## How it works
@@ -65,7 +65,8 @@ order (rule, then file, then line), so the same change gives the same report.
 | `secrets/slack-token` | error | An added line contains a Slack token | available |
 | `secrets/llm-api-key` | error | An added line contains an OpenAI- or Anthropic-style API key | available |
 | `secrets/generic-assignment` | error | An added line assigns a 16+ character value to `api_key`, `secret`, `token` or `password` | available |
-| `checks/failed` | error | A project check fails | planned |
+| `checks/failed` | error | A command of `checks` fails: exit code other than 0, output with `fail_on_output`, timeout, or program not found | available |
+| `checks/skipped` | warning | The checks were not run because the change has blocking findings | available |
 
 Binary files add no lines. Files matching `limits.ignore` (such as `package-lock.json`) are left out
 of both counts, but only if every path of the file matches: renaming a file to an ignored name does
@@ -123,10 +124,33 @@ reaches a commit has to be rotated even if it is deleted later.
 Tip for your own tests: build fake tokens from parts (`'ghp_' + 'a'.repeat(36)`) so your repository
 does not contain strings that look like real secrets to other scanners.
 
-### Planned rules
+### Running the project checks
 
-- **Project checks:** per-language commands (`gofmt`, `eslint`, `tsc`, ...) run on the changed
-  files, without a shell and with a timeout.
+`ai-guard check` also runs the commands you configure in `checks` (see [Check commands](#check-commands)),
+and reports each failure as one more finding, `checks/failed`, so the agent gets everything in one list.
+
+- **Which ones.** By default and with `--staged`, the `checks.on_edit` commands of the changed files.
+  With `--base`, those plus `checks.ci`. `--no-checks` runs none of them and adds no findings about
+  checks, only the rules on the diff.
+- **How.** One after another, in the order they were planned, from the repository root, with no shell.
+  All of them run even if one fails, so you see the complete list.
+- **A command fails** if it exits with a code other than 0; if it has `fail_on_output` and writes
+  something to stdout; if it takes longer than `checks.timeout_seconds` (it is killed); or if the
+  program is not installed (`gofmt -l a.go not found`).
+- **The message** names the command and ends with what it printed (stdout, then stderr) below it,
+  indented. Only the **last 4000 characters** are kept, since that is where tools put the cause, and
+  any **secret** in it is masked before the text is cut, so a token cannot be left half visible at the
+  edge. File and line are not extracted from the output of each tool.
+- **Not run on a blocked change.** If the diff has an error from `paths/never-read` or `secrets/*`,
+  nothing is run and a `checks/skipped` warning is added: a tool run on a file with a secret could
+  leak it in its own logs.
+- **Not run on a configuration the agent edited.** The commands come from `.ai-guard.yml`. If the
+  change edits it and nobody has approved that (`paths/protected` on `.ai-guard.yml`), the commands
+  would be the agent's own words, so they are skipped too. Once a person approves, they run.
+- **`--staged` runs the checks on the working tree**, not on the index. That is what simple
+  pre-commit hooks do as well.
+- Only the program that was started is killed on a timeout. A tool that starts other processes may
+  leave them running for a moment.
 
 Each rule ships with a test showing that it blocks the workaround it exists to block.
 
@@ -248,6 +272,8 @@ It is the one command behind every entry point: only the origin of the diff chan
   repository root, or absolute inside the repository.
 - `--config <path>` uses another configuration (relative to the current folder). By default it is
   `.ai-guard.yml` in the repository root, and it is required.
+- `--no-checks` does not run the commands of `checks`, only the rules on the diff (see
+  [Running the project checks](#running-the-project-checks)).
 - `--approved`, or the environment variable `AI_GUARD_APPROVED=true` (any case, nothing else counts),
   says a person approved the change. It lifts `paths/protected` but never `paths/never-read` or a
   secret. `--staged` and `--base` cannot be combined.
@@ -357,7 +383,7 @@ each one before starting the next.
 | 06 | add-secret-detection | Secret detection on added lines (done) |
 | 07 | add-check-planning | Which command runs for which file (done) |
 | 08 | add-cli-check | `ai-guard check` (done) |
-| 09 | add-check-runner | Running the project checks safely |
+| 09 | add-check-runner | Running the project checks safely (done) |
 | 10 | add-claude-code-integration | `ai-guard hook claude` and `ai-guard init` |
 | 11 | add-gitlab-ci-template | GitLab CI template, approval labels, Code Quality report |
 | 12 | add-mcp-server | `get_policy`, `check_change`, `apply_patch` |

@@ -18,7 +18,8 @@ const CHECK_HELP = `Usage: ai-guard check [options]
 
 Checks the changes of the current repository against its .ai-guard.yml.
 By default it checks the working tree and the index against HEAD, including
-new files that git does not ignore.
+new files that git does not ignore, and runs the "checks.on_edit" commands of
+the changed files. With --base it runs the "checks.ci" commands as well.
 
 Options:
   --staged           Check only what is staged
@@ -26,6 +27,7 @@ Options:
   --file <path>      Limit the check to one file (relative to the repository root, or absolute)
   --config <path>    Use this configuration instead of <root>/.ai-guard.yml
   --approved         The change was approved by a person (same as AI_GUARD_APPROVED=true)
+  --no-checks        Do not run the commands of "checks" in .ai-guard.yml, only the rules on the diff
   --format <format>  "text" (default) or "json"
   --help             Show this help
 
@@ -56,6 +58,7 @@ async function check(args: string[], io: Io): Promise<number> {
         file: { type: 'string' },
         config: { type: 'string' },
         approved: { type: 'boolean' },
+        'no-checks': { type: 'boolean' },
         format: { type: 'string' },
         help: { type: 'boolean' },
       },
@@ -86,6 +89,7 @@ async function check(args: string[], io: Io): Promise<number> {
       ...(values.file === undefined ? {} : { file: values.file }),
       ...(values.config === undefined ? {} : { config: values.config }),
       approved: values.approved === true,
+      noChecks: values['no-checks'] === true,
       format: format as OutputFormat,
     },
     { cwd: io.cwd, env: io.env },

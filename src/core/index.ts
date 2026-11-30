@@ -8,4 +8,5 @@ export { evaluate } from './evaluate.js';
 export type { EvaluateInput, Finding, Report, Rule, Severity } from './findings.js';
 export { firstMatch, matchesAny } from './paths.js';
 export { ALWAYS_PROTECTED, pathPolicy } from './rules/paths.js';
+export { maskSecrets } from './rules/secrets.js';
 export type { PathPolicy } from './rules/paths.js';

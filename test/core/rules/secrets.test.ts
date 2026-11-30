@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfig, type ChangedFile, type Config } from '../../../src/core/index.js';
-import { secretsRule } from '../../../src/core/rules/secrets.js';
+import { maskSecrets, secretsRule } from '../../../src/core/rules/secrets.js';
 
 // Fake tokens are built from parts so that this repository never contains a string that looks like
 // a real secret to an external scanner.
@@ -159,5 +159,57 @@ describe('secrets: exclusions', () => {
   it('is not lifted by approval', () => {
     const findings = secretsRule({ config: config(), files: [file('a.ts', [GITHUB_TOKEN])], approved: true });
     expect(findings).toHaveLength(1);
+  });
+});
+
+describe('maskSecrets', () => {
+  it('masks every kind of secret it knows', () => {
+    const text = [GITHUB_TOKEN, GITLAB_TOKEN, AWS_KEY, SLACK_TOKEN, LLM_KEY, 'API_KEY = "abcd1234efgh5678ijkl"'].join('\n');
+    const masked = maskSecrets(text);
+    for (const secret of [GITHUB_TOKEN, GITLAB_TOKEN, AWS_KEY, SLACK_TOKEN, LLM_KEY, 'abcd1234efgh5678ijkl']) {
+      expect(masked).not.toContain(secret);
+    }
+    expect(masked).toContain('ghp_****');
+    expect(masked).toContain('glpa****');
+    expect(masked).toContain('AKIA****');
+  });
+
+  it('masks every occurrence, not only the first', () => {
+    const masked = maskSecrets(`${GITHUB_TOKEN} and again ${GITHUB_TOKEN}`);
+    expect(masked).toBe('ghp_**** and again ghp_****');
+  });
+
+  it('keeps the text around a secret', () => {
+    expect(maskSecrets(`cloning https://x:${GITLAB_TOKEN}@host/repo.git failed`)).toBe(
+      'cloning https://x:glpa****@host/repo.git failed',
+    );
+  });
+
+  it('hides a whole private key block, body included', () => {
+    const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(3);
+    const text = `before\n${PRIVATE_KEY_HEADER}\n${body}\n-----END OPENSSH ${'PRIVATE KEY'}-----\nafter`;
+    const masked = maskSecrets(text);
+    expect(masked).toBe('before\n[private key block]\nafter');
+    expect(masked).not.toContain(body);
+  });
+
+  it('hides everything after the header of a private key that is cut off', () => {
+    const masked = maskSecrets(`${PRIVATE_KEY_HEADER}\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nMIIEvQIBADANBgkq`);
+    expect(masked).toBe('[private key block]');
+  });
+
+  it('leaves text without secrets unchanged', () => {
+    const text = 'FAIL src/a.test.ts\n  expected 1 to be 2\n  const tokenLength = 16;\n';
+    expect(maskSecrets(text)).toBe(text);
+  });
+
+  it('is the same on text that is already masked', () => {
+    const once = maskSecrets(`token ${GITHUB_TOKEN}`);
+    expect(maskSecrets(once)).toBe(once);
+  });
+
+  it('does not stop working after a first call (no state kept between calls)', () => {
+    expect(maskSecrets(GITHUB_TOKEN)).toBe('ghp_****');
+    expect(maskSecrets(GITHUB_TOKEN)).toBe('ghp_****');
   });
 });

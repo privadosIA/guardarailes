@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { loadConfigFile } from '../adapters/config-file.js';
 import { createGit, toRepoPath, type DiffSource, type Git } from '../adapters/git.js';
-import { evaluate, parseDiff, type Finding, type Report } from '../core/index.js';
+import { runChecks, runProcess, type RunProcess } from '../adapters/run-checks.js';
+import { evaluate, parseDiff, planChecks, type Finding, type Report } from '../core/index.js';
 
 export type OutputFormat = 'text' | 'json';
 
@@ -16,6 +17,8 @@ export type CheckOptions = {
   config?: string;
   approved: boolean;
   format: OutputFormat;
+  /** Do not run the project checks, only the rules on the diff. */
+  noChecks?: boolean;
 };
 
 export type CheckDeps = {
@@ -23,6 +26,8 @@ export type CheckDeps = {
   env: NodeJS.ProcessEnv;
   /** Defaults to the real git; tests replace it. */
   git?: Git;
+  /** Defaults to `execFile`; tests replace it so that no process is started. */
+  runProcess?: RunProcess;
 };
 
 export type CheckResult = {
@@ -66,8 +71,11 @@ function isApproved(options: CheckOptions, env: NodeJS.ProcessEnv): boolean {
 }
 
 function describeFinding(finding: Finding): string {
+  const [first = '', ...details] = finding.message.split('\n');
   const location = finding.file === undefined ? '' : finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
-  return escapeControl([finding.severity, finding.rule, location, finding.message].filter((part) => part !== '').join(' '));
+  const head = escapeControl([finding.severity, finding.rule, location, first].filter((part) => part !== '').join(' '));
+  // What a tool printed goes below, indented: it can never look like a line of the report itself.
+  return [head, ...details.map((line) => `    ${escapeControl(line)}`)].join('\n');
 }
 
 function render(report: Report, stats: { files: number; lines: number }, format: OutputFormat): string {
@@ -129,9 +137,47 @@ async function check(options: CheckOptions, deps: CheckDeps): Promise<CheckResul
     throw new CheckFailure(['ai-guard: Could not understand the output of git diff']);
   }
 
-  const report = evaluate({ config, files, approved: isApproved(options, deps.env) });
+  const diffReport = evaluate({ config, files, approved: isApproved(options, deps.env) });
+  const findings = [...diffReport.findings];
+
+  if (options.noChecks !== true) {
+    // Against a base the checks are the ones of CI; otherwise the ones for each edited file.
+    const plan = planChecks(config, files, options.base === undefined ? 'edit' : 'ci');
+    if (plan.length > 0) {
+      if (blocksChecks(diffReport)) {
+        findings.push({ rule: 'checks/skipped', severity: 'warning', message: 'checks not run because the change has blocking findings' });
+      } else {
+        findings.push(
+          ...(await runChecks(plan, {
+            cwd: root,
+            timeoutSeconds: config.checks.timeout_seconds,
+            env: deps.env,
+            runProcess: deps.runProcess ?? runProcess,
+          })),
+        );
+      }
+    }
+  }
+
+  const report: Report = { ok: !findings.some((finding) => finding.severity === 'error'), findings };
   const stats = { files: files.length, lines: files.reduce((total, f) => total + f.additions + f.deletions, 0) };
   return { exitCode: report.ok ? 0 : 1, stdout: render(report, stats, options.format), stderr: '' };
+}
+
+/**
+ * Whether the report of the diff forbids running the project's commands. A tool run on a file with
+ * a secret or on a never-read file could leak it into its logs. And a command comes from
+ * `.ai-guard.yml`: if the change edits it and nobody approved that, the commands are the agent's own
+ * words, so they are not run either.
+ */
+function blocksChecks(report: Report): boolean {
+  return report.findings.some(
+    (finding) =>
+      finding.severity === 'error' &&
+      (finding.rule === 'paths/never-read' ||
+        finding.rule.startsWith('secrets/') ||
+        (finding.rule === 'paths/protected' && finding.file !== undefined && path.posix.basename(finding.file) === CONFIG_FILE)),
+  );
 }
 
 /**

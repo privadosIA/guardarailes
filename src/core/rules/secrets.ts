@@ -46,6 +46,25 @@ function mask(match: string): string {
   return `${match.slice(0, VISIBLE_CHARS)}****`;
 }
 
+/** A whole PEM block, or everything from its header to the end of the text if the block is cut off. */
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+
+/**
+ * Replaces every secret the detectors recognize in `text` with its masked form (`ghp_****`), and a
+ * private key block, body included, with `[private key block]`. For text that is not a diff, such as
+ * the output of a tool: it is masked as a whole, before any cutting, so a secret cannot be left half
+ * visible at the edge of a truncated text.
+ */
+export function maskSecrets(text: string): string {
+  let masked = text.replace(PRIVATE_KEY_BLOCK, '[private key block]');
+  for (const detector of DETECTORS) {
+    if (detector.hideMatch === true) continue;
+    const global = new RegExp(detector.pattern.source, `${detector.pattern.flags}g`);
+    masked = masked.replace(global, mask);
+  }
+  return masked;
+}
+
 function detect(text: string): { detector: Detector; match: string } | undefined {
   for (const detector of DETECTORS) {
     const match = detector.pattern.exec(text);
