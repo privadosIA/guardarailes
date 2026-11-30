@@ -45,30 +45,81 @@ them from every place the agent (or a person in a hurry) could bypass:
 
 Each rule ships with a test showing that it blocks the workaround it exists to block.
 
-## Configuration (planned)
+## Configuration
 
-A sketch of `.ai-guard.yml`. The schema is defined by change `02-add-config-schema` and may still
-change until that change is implemented.
+Each repository has one `.ai-guard.yml`. The parser (`parseConfig` in `src/core/`) is strict:
+unknown keys, wrong types and out-of-range values are errors, never silently ignored or coerced, and
+all errors are reported at once with the path of each (for example `limits.max_line` or
+`checks.on_edit["*.go"][0]`). An empty file, or one with only comments, is valid: every key has a
+default. The rules that read this configuration are still being added (see the [Roadmap](#roadmap)).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `version` | `1` | Schema version. Only `1` is accepted. |
+| `limits.max_files` | `15` | Maximum number of changed files (positive integer). |
+| `limits.max_lines` | `400` | Maximum number of changed lines (positive integer). |
+| `limits.ignore` | `[]` | Globs excluded from the limits, such as generated files. |
+| `protected` | `[]` | Globs of files that need human approval to change. |
+| `never_read` | `[]` | Globs of files that must not be read or committed. |
+| `secrets.enabled` | `true` | Turns secret detection on or off. |
+| `secrets.ignore` | `[]` | Globs excluded from secret detection, such as test fixtures. |
+| `checks.on_edit` | `{}` | Map of glob to commands run after a matching file is edited. |
+| `checks.ci` | `[]` | Commands run in CI. They cannot use `{file}` or `{dir}`. |
+| `checks.timeout_seconds` | `120` | Time limit per command (1 to 3600). |
+| `approval.label` | `guard-approved` | Merge request label that counts as human approval. No commas. |
+
+Short forms:
+
+- `secrets: false` is the same as `secrets: { enabled: false }`.
+- A command can be a string, `"go vet ./..."`, or an object, `{ run: "...", fail_on_output: true }`.
+  `fail_on_output` (default `false`) makes any output from the command count as a failure.
+- In `checks.on_edit` commands, `{file}` is the edited file and `{dir}` is its directory.
+
+Example, for a Go project (also used as a test fixture in `test/fixtures/`):
 
 ```yaml
 version: 1
+
 limits:
   max_files: 15
   max_lines: 400
-  ignore: ["package-lock.json"]
-protected: ["go.mod", "api/openapi.yaml", ".gitlab-ci.yml"]
-never_read: [".env", ".env.*"]
-secrets: true
+  ignore:
+    - go.sum
+
+protected:
+  - go.mod
+  - go.sum
+  - .github/**
+  - .gitlab-ci.yml
+  - api/openapi.yaml
+
+never_read:
+  - .env
+  - .env.*
+  - data/**
+
+secrets:
+  enabled: true
+  ignore:
+    - test/fixtures/**
+
 checks:
   on_edit:
-    "*.go": ["gofmt -l {file}"]
-  ci: ["go test ./..."]
+    "*.go":
+      - run: gofmt -l {file}
+        fail_on_output: true
+      - go vet ./{dir}
+  ci:
+    - go vet ./...
+    - go test ./internal/architecture
   timeout_seconds: 120
+
 approval:
   label: guard-approved
 ```
 
-An empty file is a valid configuration: every key has a default.
+Nothing in ai-guard depends on the language of the project: the commands in `checks` are plain
+text and can be anything your repository runs.
 
 ## Requirements
 
@@ -115,7 +166,7 @@ each one before starting the next.
 | # | Change | Adds |
 | --- | --- | --- |
 | 01 | bootstrap-project | Tooling, CLI skeleton, architecture test (done) |
-| 02 | add-config-schema | Strict `.ai-guard.yml` parser |
+| 02 | add-config-schema | Strict `.ai-guard.yml` parser (done) |
 | 03 | add-diff-parser | Unified git diff parser |
 | 04 | add-change-limits | Finding/report model, `evaluate`, size limits |
 | 05 | add-path-policy | Protected and never-read paths |

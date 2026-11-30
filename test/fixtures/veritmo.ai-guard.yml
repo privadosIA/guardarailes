@@ -1,0 +1,39 @@
+# Example configuration for veritmo, a Go project.
+version: 1
+
+limits:
+  max_files: 15
+  max_lines: 400
+  ignore:
+    - go.sum
+
+protected:
+  - go.mod
+  - go.sum
+  - .github/**
+  - .gitlab-ci.yml
+  - api/openapi.yaml
+
+never_read:
+  - .env
+  - .env.*
+  - data/**
+
+secrets:
+  enabled: true
+  ignore:
+    - test/fixtures/**
+
+checks:
+  on_edit:
+    "*.go":
+      - run: gofmt -l {file}
+        fail_on_output: true
+      - go vet ./{dir}
+  ci:
+    - go vet ./...
+    - go test ./internal/architecture
+  timeout_seconds: 120
+
+approval:
+  label: guard-approved
