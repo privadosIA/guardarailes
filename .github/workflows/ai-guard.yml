@@ -44,7 +44,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Build ai-guard from this repository (test variant: the package is not in a registry GitHub can read)
+      - name: Build ai-guard from this repository (test variant, the package is not in a registry GitHub can read)
         run: |
           npm ci
           npm run build
