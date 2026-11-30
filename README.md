@@ -516,10 +516,9 @@ Runtime dependencies are limited to `yaml`, `zod`, `picomatch` and `@modelcontex
 
 ## Roadmap
 
-The project is built by applying the changes in `openspec/changes/` in numeric order, archiving
-each one before starting the next.
+The project was built in twelve steps, one after another. Each one added a piece and its tests.
 
-| # | Change | Adds |
+| # | Step | Adds |
 | --- | --- | --- |
 | 01 | bootstrap-project | Tooling, CLI skeleton, architecture test (done) |
 | 02 | add-config-schema | Strict `.ai-guard.yml` parser (done) |
