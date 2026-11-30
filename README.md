@@ -45,10 +45,42 @@ them from every place the agent (or a person in a hurry) could bypass:
   are run with `execFile` and separate arguments, never through a shell and never built by
   concatenating text.
 
-## Planned rules
+## Rules
 
-- **Change limits:** maximum number of files and changed lines, with an ignore list for generated
-  files such as `package-lock.json`.
+`evaluate` applies every rule to a change and returns a report: a list of findings and `ok`, which
+is true only if no finding has severity `error`. A finding has a stable rule id, a severity, a
+message for a person and, when it refers to one, a file and a line. Findings are always in the same
+order (rule, then file, then line), so the same change gives the same report.
+
+| Rule id | Severity | Blocks when | Status |
+| --- | --- | --- | --- |
+| `limits/max-files` | error | More files changed than `limits.max_files` | available |
+| `limits/max-lines` | error | Added plus deleted lines exceed `limits.max_lines` | available |
+| `paths/protected` | error | A protected file changed without approval | planned |
+| `paths/never-read` | error | A never-read file changed (approval does not lift it) | planned |
+| `secrets/<type>` | error | An added line contains a secret | planned |
+| `checks/failed` | error | A project check fails | planned |
+
+Binary files add no lines. Files matching `limits.ignore` (such as `package-lock.json`) are left out
+of both counts, but only if every path of the file matches: renaming a file to an ignored name does
+not hide it. Splitting a big change into many small files does not help either, because the file
+limit counts them.
+
+### Path patterns
+
+Every rule that takes globs (`limits.ignore`, `protected`, `never_read`, `secrets.ignore`,
+`checks.on_edit`) compares them to the path relative to the repository root, with `/` separators:
+
+- Hidden files are matched: `*` matches `.env`.
+- A pattern without a slash also matches the file name in any folder: `*.go` matches
+  `internal/app/main.go` and `.env` matches `config/.env`.
+- A pattern with a slash is anchored at the root: `internal/server/openapi.yaml` does not match
+  `vendor/internal/server/openapi.yaml`.
+- A trailing slash means everything under the folder: `data/` is the same as `data/**`.
+- A path that leaves the repository (absolute, or containing `..`) never matches anything.
+
+### Planned rules
+
 - **Protected paths:** files that need human approval to change (`go.mod`, an OpenAPI contract, CI
   files). `.ai-guard.yml` itself is always protected, so an agent cannot switch the guardrails off.
 - **Never-read paths:** files that must neither be read nor committed (`.env`, local data). Approval
@@ -182,7 +214,7 @@ each one before starting the next.
 | 01 | bootstrap-project | Tooling, CLI skeleton, architecture test (done) |
 | 02 | add-config-schema | Strict `.ai-guard.yml` parser (done) |
 | 03 | add-diff-parser | Unified git diff parser (done) |
-| 04 | add-change-limits | Finding/report model, `evaluate`, size limits |
+| 04 | add-change-limits | Finding/report model, `evaluate`, size limits (done) |
 | 05 | add-path-policy | Protected and never-read paths |
 | 06 | add-secret-detection | Secret detection on added lines |
 | 07 | add-check-planning | Which command runs for which file |
