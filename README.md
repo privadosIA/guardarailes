@@ -15,8 +15,9 @@ them from every place the agent (or a person in a hurry) could bypass:
 | MCP server | When any MCP-capable agent calls its tools | available |
 
 > **Status: in development.** The rules and the four entry points work: the CLI, the Claude Code
-> hook, the GitHub and Gitea Actions workflow (and a GitLab CI template) and the MCP server. The
-> package is not published yet (see [docs/publishing.md](docs/publishing.md) for how to publish it).
+> hook, the GitHub and Gitea Actions workflow (and a GitLab CI template) and the MCP server. The package
+> is published as `@core/ai-guard` in a private Gitea npm registry (see
+> [docs/publishing.md](docs/publishing.md) to publish it in yours).
 
 ## How it works
 

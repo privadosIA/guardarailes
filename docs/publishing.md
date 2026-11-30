@@ -35,6 +35,9 @@ templates go into the package: not the source, the tests, the documentation or a
 before publishing (`npm test && npm run lint && npm run build`); the CI of the repository does it on every
 push.
 
+The registry can be `http://` on a trusted network, but the token then travels in clear: use `https://`
+whenever you can.
+
 To check that it arrived:
 
 ```sh

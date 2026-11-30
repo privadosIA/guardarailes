@@ -154,8 +154,10 @@ It was also run on **Gitea 1.24.5**, with the same variant, in a pull request th
 - With only a label whose name had quotes and a command in it, the job failed (not approved). The log of
   that run was not inspected; the same label ran nothing on GitHub.
 
-The step that points npm at a registry with a token is tested by running its script, not against a real
-registry.
+The step that points npm at a registry with a token was also tested against a real Gitea registry: its
+script, run as it is in the template, wrote the npm configuration, and `npx --yes @core/ai-guard` then
+installed the package from an empty cache and ran it. With that package, the check failed on a protected
+file, passed with the approval label, and did not accept a label with a comma.
 
 ## Troubleshooting
 
