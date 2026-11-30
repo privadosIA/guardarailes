@@ -65,6 +65,26 @@ describe('evaluate', () => {
   });
 });
 
+describe('evaluate: rule order', () => {
+  it('reports never-read first, then protected, then limits', () => {
+    const files = [file('go.mod'), file('.env'), ...Array.from({ length: 16 }, (_, i) => file(`f${i}.ts`))];
+    const report = evaluate(input(files, 'protected: [go.mod]\nnever_read: [.env]\n'));
+    expect(report.findings.map((f) => f.rule)).toEqual(['paths/never-read', 'paths/protected', 'limits/max-files']);
+    expect(report.ok).toBe(false);
+  });
+
+  it('keeps failing for a never-read file when the change is approved', () => {
+    const report = evaluate({ ...input([file('go.mod'), file('.env')], 'protected: [go.mod]\nnever_read: [.env]\n'), approved: true });
+    expect(report.findings.map((f) => f.rule)).toEqual(['paths/never-read']);
+    expect(report.ok).toBe(false);
+  });
+
+  it('passes an approved change to a protected file', () => {
+    const report = evaluate({ ...input([file('go.mod')], 'protected: [go.mod]\n'), approved: true });
+    expect(report).toEqual({ ok: true, findings: [] });
+  });
+});
+
 describe('runRules', () => {
   const finding = (extra: Partial<Finding>): Finding => ({ rule: 'x/y', severity: 'error', message: 'm', ...extra });
 

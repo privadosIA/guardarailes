@@ -1,8 +1,9 @@
 import { sortFindings, type EvaluateInput, type Report, type Rule } from './findings.js';
 import { limitsRule } from './rules/limits.js';
+import { neverReadRule, protectedRule } from './rules/paths.js';
 
-/** The rules, in the order their findings appear in a report. */
-export const RULES: readonly Rule[] = [limitsRule];
+/** The rules, in the order their findings appear in a report: the most serious first. */
+export const RULES: readonly Rule[] = [neverReadRule, protectedRule, limitsRule];
 
 /** Runs `rules` and builds the report. Findings are ordered by rule, then file, then line. */
 export function runRules(input: EvaluateInput, rules: readonly Rule[]): Report {

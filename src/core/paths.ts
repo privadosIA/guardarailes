@@ -21,19 +21,24 @@ function isInsideRepository(path: string): boolean {
 }
 
 /**
- * Whether `path` (relative to the repository root, with `/` separators) matches any glob in
- * `patterns`.
+ * The first glob in `patterns` that matches `path` (relative to the repository root, with `/`
+ * separators), or undefined if none does.
  *
  * - Hidden files are matched (`*` matches `.env`).
  * - A pattern without a slash also matches the file name in any folder (`*.go`, `.env`).
  * - A pattern with a slash is anchored at the repository root.
  * - A path outside the repository (absolute, or containing `..`) never matches anything.
  */
-export function matchesAny(path: string, patterns: readonly string[]): boolean {
-  if (!isInsideRepository(path)) return false;
+export function firstMatch(path: string, patterns: readonly string[]): string | undefined {
+  if (!isInsideRepository(path)) return undefined;
   const name = path.slice(path.lastIndexOf('/') + 1);
-  return patterns.some((pattern) => {
+  return patterns.find((pattern) => {
     const matches = compile(pattern);
     return matches(path) || (!pattern.includes('/') && matches(name));
   });
+}
+
+/** Whether `path` matches any glob in `patterns`. See {@link firstMatch} for the semantics. */
+export function matchesAny(path: string, patterns: readonly string[]): boolean {
+  return firstMatch(path, patterns) !== undefined;
 }

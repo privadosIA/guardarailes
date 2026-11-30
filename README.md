@@ -56,8 +56,8 @@ order (rule, then file, then line), so the same change gives the same report.
 | --- | --- | --- | --- |
 | `limits/max-files` | error | More files changed than `limits.max_files` | available |
 | `limits/max-lines` | error | Added plus deleted lines exceed `limits.max_lines` | available |
-| `paths/protected` | error | A protected file changed without approval | planned |
-| `paths/never-read` | error | A never-read file changed (approval does not lift it) | planned |
+| `paths/never-read` | error | A never-read file is added, modified or renamed onto (approval does not lift it) | available |
+| `paths/protected` | error | A protected file is changed, renamed or deleted without approval | available |
 | `secrets/<type>` | error | An added line contains a secret | planned |
 | `checks/failed` | error | A project check fails | planned |
 
@@ -79,12 +79,25 @@ Every rule that takes globs (`limits.ignore`, `protected`, `never_read`, `secret
 - A trailing slash means everything under the folder: `data/` is the same as `data/**`.
 - A path that leaves the repository (absolute, or containing `..`) never matches anything.
 
+### Protected and never-read paths
+
+- **`protected`** lists files that need human approval to change (`go.mod`, an OpenAPI contract, CI
+  files). Both the old and the new path of a file are checked, so renaming `go.mod` to `tmp/go.mod`,
+  or deleting it, is caught. With approval the findings go away.
+- **`.ai-guard.yml` is always protected**, even if it is not in `protected` (in any folder).
+  Otherwise an agent could switch the guardrails off by editing its own configuration.
+- **`never_read`** lists files that must be neither read nor committed (`.env`, local data). A file
+  that is added, modified or renamed onto such a path is always an error: approval does not lift
+  it. Deleting one is allowed, so a secret committed by mistake can be removed.
+- If a path is in both lists, `never_read` wins.
+- Be careful with broad patterns: `.env.*` also covers `.env.example`. List the exact names you want.
+
+`pathPolicy(config, path)` answers, for any path, whether it is `never-read`, `protected` or
+`free`, and which pattern matched. The Claude Code hook and the MCP server use it to decide before
+the agent touches a file.
+
 ### Planned rules
 
-- **Protected paths:** files that need human approval to change (`go.mod`, an OpenAPI contract, CI
-  files). `.ai-guard.yml` itself is always protected, so an agent cannot switch the guardrails off.
-- **Never-read paths:** files that must neither be read nor committed (`.env`, local data). Approval
-  does not lift this rule.
 - **Secret detection:** looks only at added lines, and masks the value in its own output.
 - **Project checks:** per-language commands (`gofmt`, `eslint`, `tsc`, ...) run on the changed
   files, without a shell and with a timeout.
@@ -215,7 +228,7 @@ each one before starting the next.
 | 02 | add-config-schema | Strict `.ai-guard.yml` parser (done) |
 | 03 | add-diff-parser | Unified git diff parser (done) |
 | 04 | add-change-limits | Finding/report model, `evaluate`, size limits (done) |
-| 05 | add-path-policy | Protected and never-read paths |
+| 05 | add-path-policy | Protected and never-read paths (done) |
 | 06 | add-secret-detection | Secret detection on added lines |
 | 07 | add-check-planning | Which command runs for which file |
 | 08 | add-cli-check | `ai-guard check` |

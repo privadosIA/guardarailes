@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { matchesAny } from '../../src/core/paths.js';
+import { firstMatch, matchesAny } from '../../src/core/paths.js';
+
+describe('firstMatch', () => {
+  it('returns the first pattern that matches', () => {
+    expect(firstMatch('go.mod', ['*.yml', '*.mod', 'go.mod'])).toBe('*.mod');
+  });
+
+  it('returns undefined when nothing matches', () => {
+    expect(firstMatch('go.mod', ['*.yml'])).toBeUndefined();
+  });
+});
 
 describe('matchesAny', () => {
   it('matches an extension pattern in a subfolder', () => {
