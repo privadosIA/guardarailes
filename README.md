@@ -8,14 +8,14 @@ them from every place the agent (or a person in a hurry) could bypass:
 
 | Entry point | When it runs | Status |
 | --- | --- | --- |
-| CLI `ai-guard check` | On demand, or from a pre-commit hook | planned |
+| CLI `ai-guard check` | On demand, or from a pre-commit hook | available (without project checks yet) |
 | Claude Code hook | Before and after each tool call of the agent | planned |
 | GitLab CI template | In the merge request pipeline | planned |
 | MCP server | When any MCP-capable agent calls its tools | planned |
 
-> **Status: bootstrap.** The package builds, lints and tests, and the CLI answers `--version` and
-> `--help`. No rules exist yet; they are being added one OpenSpec change at a time
-> (see [Roadmap](#roadmap)).
+> **Status: in development.** The core rules and `ai-guard check` work. Running the project checks,
+> the Claude Code hook, the GitLab CI template and the MCP server are still being added, one
+> OpenSpec change at a time (see [Roadmap](#roadmap)).
 
 ## How it works
 
@@ -229,6 +229,82 @@ approval:
 Nothing in ai-guard depends on the language of the project: the commands in `checks` are plain
 text and can be anything your repository runs.
 
+## CLI
+
+```sh
+ai-guard check [--staged | --base <ref>] [--file <path>] [--config <path>] [--approved] [--format text|json]
+```
+
+`ai-guard check` gets the diff with git, applies the `.ai-guard.yml` of the repository and reports.
+It is the one command behind every entry point: only the origin of the diff changes.
+
+| Origin | Option | What is checked |
+| --- | --- | --- |
+| Agent, while it works | (none) | The working tree and the index against `HEAD`, including new files that git does not ignore |
+| Pre-commit | `--staged` | Only what is staged |
+| CI, merge request | `--base <ref>` | The commits since the merge base of `<ref>` and `HEAD` |
+
+- `--file <path>` limits the check to one file inside the chosen origin. The path is relative to the
+  repository root, or absolute inside the repository.
+- `--config <path>` uses another configuration (relative to the current folder). By default it is
+  `.ai-guard.yml` in the repository root, and it is required.
+- `--approved`, or the environment variable `AI_GUARD_APPROVED=true` (any case, nothing else counts),
+  says a person approved the change. It lifts `paths/protected` but never `paths/never-read` or a
+  secret. `--staged` and `--base` cannot be combined.
+- `--format json` prints one JSON object, `{"ok", "findings", "stats": {"files", "lines"}}`, instead of
+  one line per finding.
+
+Text output is one line per finding, `<severity> <rule> <file>:<line> <message>`, followed by
+`ai-guard: passed (N files, M lines)` or `ai-guard: failed with K errors`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The change passed |
+| `1` | There are findings with severity `error` |
+| `2` | Usage, configuration or git error |
+
+It **fails closed**: if git cannot be run, the base ref does not exist (or starts with `-`), the
+configuration is missing or invalid, or git prints something that is not a diff, the exit code is `2`.
+It never reports "passed" because it could not look. Errors of the configuration are listed one per
+line as `config: <path>: <message>`.
+
+Things worth knowing:
+
+- **Commit your `.ai-guard.yml`.** It is always protected, so a new, uncommitted one is itself a
+  `paths/protected` finding until a person approves it.
+- File names and messages come from the repository, so control characters in them (line breaks,
+  escape sequences) are printed escaped (`\x0a`). A file name cannot fake a `passed` line.
+- git is run with fixed options (`--no-ext-diff`, `--no-textconv`, explicit `a/` and `b/` prefixes,
+  literal pathspecs), so a user's or a repository's git configuration does not change what is
+  checked or run a program.
+- The check never reads the agent's claim of approval from anywhere but the flag and the variable.
+  An agent can pass `--approved` to its own run, but that only changes its own output: the hard
+  gate is the CI job, where approval comes from a merge request label.
+
+### Pre-commit
+
+With ai-guard installed and in your `PATH`, a plain git hook is enough:
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit (make it executable)
+exec ai-guard check --staged
+```
+
+or, with the [pre-commit](https://pre-commit.com) framework:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: ai-guard
+        name: ai-guard
+        entry: ai-guard check --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+```
+
 ## Requirements
 
 - Node.js 22 or later
@@ -280,7 +356,7 @@ each one before starting the next.
 | 05 | add-path-policy | Protected and never-read paths (done) |
 | 06 | add-secret-detection | Secret detection on added lines (done) |
 | 07 | add-check-planning | Which command runs for which file (done) |
-| 08 | add-cli-check | `ai-guard check` |
+| 08 | add-cli-check | `ai-guard check` (done) |
 | 09 | add-check-runner | Running the project checks safely |
 | 10 | add-claude-code-integration | `ai-guard hook claude` and `ai-guard init` |
 | 11 | add-gitlab-ci-template | GitLab CI template, approval labels, Code Quality report |

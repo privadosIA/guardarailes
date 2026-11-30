@@ -6,24 +6,65 @@ const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.ur
   version: string;
 };
 
-function run(args: string[]): { code: number; output: string } {
-  let output = '';
-  const code = main(args, (text) => {
-    output += text;
+async function run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = '';
+  let stderr = '';
+  const code = await main(args, {
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
   });
-  return { code, output };
+  return { code, stdout, stderr };
 }
 
 describe('main', () => {
-  it('prints the package version with --version', () => {
-    const { code, output } = run(['--version']);
+  it('prints the package version with --version', async () => {
+    const { code, stdout } = await run(['--version']);
     expect(code).toBe(0);
-    expect(output).toBe(`${pkg.version}\n`);
+    expect(stdout).toBe(`${pkg.version}\n`);
   });
 
-  it('prints help and exits 0 with --help', () => {
-    const { code, output } = run(['--help']);
+  it('prints help and exits 0 with --help', async () => {
+    const { code, stdout } = await run(['--help']);
     expect(code).toBe(0);
-    expect(output).toContain('Usage:');
+    expect(stdout).toContain('Usage:');
+    expect(stdout).toContain('ai-guard check');
+  });
+
+  it('prints help and exits 2 without arguments', async () => {
+    const { code, stdout } = await run([]);
+    expect(code).toBe(2);
+    expect(stdout).toContain('Usage:');
+  });
+
+  it('exits 2 for an unknown option', async () => {
+    const { code, stderr } = await run(['--nope']);
+    expect(code).toBe(2);
+    expect(stderr).toContain('--nope');
+  });
+
+  it('prints the help of check and exits 0', async () => {
+    const { code, stdout } = await run(['check', '--help']);
+    expect(code).toBe(0);
+    expect(stdout).toContain('--staged');
+    expect(stdout).toContain('--base');
+  });
+
+  it('exits 2 for an unknown option of check', async () => {
+    expect((await run(['check', '--nope'])).code).toBe(2);
+  });
+
+  it('exits 2 when --base has no value', async () => {
+    const { code } = await run(['check', '--base', '--output=/tmp/x']);
+    expect(code).toBe(2);
+  });
+
+  it('exits 2 for an invalid format', async () => {
+    const { code, stderr } = await run(['check', '--format', 'xml']);
+    expect(code).toBe(2);
+    expect(stderr).toContain('--format');
   });
 });
