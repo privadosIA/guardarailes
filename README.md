@@ -160,6 +160,29 @@ Short forms:
   `fail_on_output` (default `false`) makes any output from the command count as a failure.
 - In `checks.on_edit` commands, `{file}` is the edited file and `{dir}` is its directory.
 
+### Check commands
+
+The commands in `checks` are planned by `planChecks` and are never run through a shell:
+
+- **No shell.** A command is split on whitespace into a program and its arguments, and run directly.
+  Quotes, pipes, `&&`, `$VAR` and redirections have no special meaning. If you need a pipeline, write
+  a script in your repository and call it: `scripts/check.sh {file}`.
+- **A path is always one argument.** The command is split first and `{file}` and `{dir}` are replaced
+  afterwards, so a file named `a b.go` or `x;rm -rf ~.go` is a single argument of the program you
+  configured and can never become a second command.
+- **A path never looks like an option.** If a value of `{file}` or `{dir}` that starts a word would
+  begin with `-`, it gets a `./` in front (`--exec=evil.go` becomes `./--exec=evil.go`).
+- **A file never chooses the program.** A command whose first word contains `{file}` or `{dir}` is
+  not run.
+- **`{dir}` is `.` for a file in the root**, so `go vet ./{dir}` becomes `go vet ./.`, which Go
+  accepts.
+- **No duplicates.** Commands that end up identical are run once: `go vet ./{dir}` for two files in
+  the same folder runs a single time.
+- **`on_edit`** runs for each changed file that is not deleted or binary and matches the glob, in path
+  order. **`ci`** commands run after the per-file commands, once, and cannot use `{file}` or `{dir}`.
+- **`fail_on_output: true`** makes any output of the command a failure even if it exits with 0. It
+  suits tools such as `gofmt -l` that print the files they would change.
+
 Example, for a Go project (also used as a test fixture in `test/fixtures/`):
 
 ```yaml
@@ -256,7 +279,7 @@ each one before starting the next.
 | 04 | add-change-limits | Finding/report model, `evaluate`, size limits (done) |
 | 05 | add-path-policy | Protected and never-read paths (done) |
 | 06 | add-secret-detection | Secret detection on added lines (done) |
-| 07 | add-check-planning | Which command runs for which file |
+| 07 | add-check-planning | Which command runs for which file (done) |
 | 08 | add-cli-check | `ai-guard check` |
 | 09 | add-check-runner | Running the project checks safely |
 | 10 | add-claude-code-integration | `ai-guard hook claude` and `ai-guard init` |
