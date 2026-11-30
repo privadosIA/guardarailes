@@ -1,6 +1,6 @@
 {
   "name": "@core/ai-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Generic guardrails for AI agents that generate code",
   "license": "Apache-2.0",
   "repository": {
