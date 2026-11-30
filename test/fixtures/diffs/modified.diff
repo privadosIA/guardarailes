@@ -1,0 +1,10 @@
+diff --git a/src/app.ts b/src/app.ts
+index c4352f8..f3269f8 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -10,2 +10,3 @@ line 9
+-line 10
+-line 11
++changed A
++changed B
++changed C
