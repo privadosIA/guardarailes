@@ -129,7 +129,7 @@ work, the package has to be readable without a token.
 | Re-run on label change | Yes | Yes (1.24.5) |
 | Variables and secrets | `vars` and `secrets` | The same |
 | Commas, quotes and commands in a label name | Commas not allowed, the rest accepted | **All accepted** |
-| Tested with the workflow | Completely, see below | Triggers only, see below |
+| Tested with the workflow | Yes, see below | Yes, see below |
 
 ## What has been tested
 
@@ -142,13 +142,17 @@ was not published yet):
 - Removing the label started it again, and it failed.
 - A label whose name had quotes and a command in it did not approve the pull request and ran nothing.
 
-On **Gitea 1.24.5** the workflow was parsed and started by a pull request, and both adding and removing a
-label started a new run, and Gitea accepts a label named `bug,guard-approved` and one with quotes and a
-command in its name. What happens inside the job on Gitea has **not** been checked: the runner used for the
-test failed every job in one second, before running any step, because Docker had run out of address pools
-(`all predefined address pools have been fully subnetted`). That is a problem of the runner, not of the
-workflow; it is fixed by pruning the Docker networks (`docker network prune`) and, to stop it from coming
-back, setting `container.network: bridge` in the runner configuration.
+It was also run on **Gitea 1.24.5**, with the same variant, in a pull request that changed a protected file:
+
+- The workflow was parsed and started by the pull request, and both adding and removing a label started a
+  new run (the `labeled` and `unlabeled` activity types work).
+- With only a label named `bug,guard-approved` (Gitea accepts commas in a label name), the job failed with
+  `::error file=go.mod,title=paths/protected::modified (protected: go.mod)`: the label did **not** approve.
+  Gitea prints the annotation command as a line of the log, as expected.
+- Adding the label `guard-approved` started the job again by itself, and it **passed**, so Gitea fills the
+  labels and the base commit of the event.
+- With only a label whose name had quotes and a command in it, the job failed (not approved). The log of
+  that run was not inspected; the same label ran nothing on GitHub.
 
 The step that points npm at a registry with a token is tested by running its script, not against a real
 registry.
@@ -157,6 +161,7 @@ registry.
 
 | Symptom | Cause |
 | --- | --- |
+| Every job fails in about one second on Gitea | The runner failed before running any step. Look at its log: if Docker says `all predefined address pools have been fully subnetted`, it ran out of networks (`docker network prune`, or `container.network: bridge` in the runner configuration). If two runners offer `ubuntu-latest`, check the one that took the job. |
 | The job does not appear | The workflow file is not in `.github/workflows/` of the target branch, or Actions are disabled. |
 | `Unknown base ref` | The history was not fetched. The template sets `fetch-depth: 0`; check that you did not change it. |
 | `No .ai-guard.yml found` | Commit the configuration to the branch. `ai-guard init` creates it. |
