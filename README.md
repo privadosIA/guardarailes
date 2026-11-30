@@ -282,7 +282,7 @@ It is the one command behind every entry point: only the origin of the diff chan
   `'["bug","guard-approved"]'`. It is the form the GitHub and Gitea workflow uses. With a list separated by
   commas, a label whose name contains a comma would be read as two labels, one of them the approval label;
   with an array it is always one label, and it does not approve. (GitHub does not allow a comma in a label
-  name, so there it cannot happen; it has not been checked for Gitea, and the array does not depend on it.)
+  name; Gitea does, checked on 1.24.5, so there it is a real attack.)
   An empty value means no labels; anything that is not an array of strings is exit code `2`, because a
   doubt is never resolved by approving.
 - `--codequality <path>` also writes a [GitLab Code Quality](docs/gitlab.md) report to `<path>`: one

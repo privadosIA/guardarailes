@@ -82,12 +82,11 @@ workflow gives `ai-guard check` all the labels of the pull request as a JSON arr
 (`--approval-labels-json`), and the comparison is **exact**: `guard-approved-later` and `Guard-Approved`
 do not count. The labels travel as a JSON array and not as a list separated by commas so that a label
 whose name contains a comma, such as `bug,guard-approved`, is **one** label and does not approve. GitHub
-does not allow commas in label names, so this protects against a platform that does; it has not been
-checked for Gitea.
+does not allow commas in label names, but **Gitea does** (checked on 1.24.5): with a list separated by
+commas, anyone who can create that label could approve a pull request.
 
-- Adding or removing a label runs the job again. In Gitea this relies on the `labeled` and `unlabeled`
-  activity types of the `pull_request` event; if the job does not start after you label, re-run it from
-  the Actions tab.
+- Adding or removing a label runs the job again, in GitHub and in Gitea (checked on 1.24.5: both the
+  `labeled` and the `unlabeled` activity types of the `pull_request` event start a new run).
 - The label lifts `paths/protected` only. It never lifts `paths/never-read` or a secret.
 - The label also covers a change to `.ai-guard.yml` itself. Without it, a pull request that edits the
   configuration fails, and the commands of `checks` are not run, since they would be the ones the change
@@ -127,10 +126,10 @@ work, the package has to be readable without a token.
 | | GitHub | Gitea |
 | --- | --- | --- |
 | Annotations on the pull request | Yes | No: they are lines of the log |
-| Re-run on label change | Yes | When your version supports `labeled` and `unlabeled`; otherwise re-run by hand |
+| Re-run on label change | Yes | Yes (1.24.5) |
 | Variables and secrets | `vars` and `secrets` | The same |
-| Commas in a label name | Not allowed | Not checked |
-| Tested with the workflow | Yes, see below | Not yet |
+| Commas, quotes and commands in a label name | Commas not allowed, the rest accepted | **All accepted** |
+| Tested with the workflow | Completely, see below | Triggers only, see below |
 
 ## What has been tested
 
@@ -143,8 +142,16 @@ was not published yet):
 - Removing the label started it again, and it failed.
 - A label whose name had quotes and a command in it did not approve the pull request and ran nothing.
 
-It has **not** been tested on Gitea yet, nor the step that points npm at a registry with a token (that step
-is tested by running its script). On Gitea, check first that adding a label starts the job.
+On **Gitea 1.24.5** the workflow was parsed and started by a pull request, and both adding and removing a
+label started a new run, and Gitea accepts a label named `bug,guard-approved` and one with quotes and a
+command in its name. What happens inside the job on Gitea has **not** been checked: the runner used for the
+test failed every job in one second, before running any step, because Docker had run out of address pools
+(`all predefined address pools have been fully subnetted`). That is a problem of the runner, not of the
+workflow; it is fixed by pruning the Docker networks (`docker network prune`) and, to stop it from coming
+back, setting `container.network: bridge` in the runner configuration.
+
+The step that points npm at a registry with a token is tested by running its script, not against a real
+registry.
 
 ## Troubleshooting
 
