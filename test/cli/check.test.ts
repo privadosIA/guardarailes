@@ -672,3 +672,36 @@ describe('check: with real processes', () => {
     expect((await runCheck({ ...DEFAULTS }, { cwd: r.dir, env: r.env })).exitCode).toBe(0);
   });
 });
+
+describe('check: checksFile (internal option of the hook)', () => {
+  it('runs the edit commands only for that file, while the rules still see the whole change', async () => {
+    const r = goRepo(GO_CONFIG.replace('protected: [go.mod]', 'limits:\n  max_files: 1'));
+    r.write('pkg/a.go', 'package pkg\n// edited\n');
+    r.write('other/b.go', 'package other\n');
+    const { run, calls } = fakeRunner();
+    const result = await checkWith(r, run, { checksFile: 'pkg/a.go', format: 'json' });
+    expect(calls.map((c) => [c.program, ...c.args])).toEqual([
+      ['gofmt', '-l', 'pkg/a.go'],
+      ['go', 'vet', './pkg'],
+    ]);
+    // The limit is counted over both changed files.
+    expect(json(result).findings.map((f) => f.rule)).toEqual(['limits/max-files']);
+  });
+
+  it('runs nothing when the file is not among the changes', async () => {
+    const r = goRepo();
+    r.write('pkg/a.go', 'package pkg\n// edited\n');
+    const { run, calls } = fakeRunner();
+    await checkWith(r, run, { checksFile: 'pkg/never-changed.go' });
+    expect(calls).toEqual([]);
+  });
+
+  it('runs every command without it', async () => {
+    const r = goRepo();
+    r.write('pkg/a.go', 'package pkg\n// edited\n');
+    r.write('other/b.go', 'package other\n');
+    const { run, calls } = fakeRunner();
+    await checkWith(r, run);
+    expect(calls).toHaveLength(4);
+  });
+});

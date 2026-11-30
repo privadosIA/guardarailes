@@ -10,7 +10,8 @@
     "ai-guard": "dist/cli/main.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "templates"
   ],
   "scripts": {
     "test": "vitest run",

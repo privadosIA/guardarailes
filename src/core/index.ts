@@ -2,6 +2,8 @@ export { parseConfig } from './config.js';
 export type { CheckCommand, Config, ConfigError, ParseConfigResult } from './config.js';
 export { parseDiff, unquoteGitPath } from './diff.js';
 export type { ChangedFile } from './diff.js';
+export { denyRules, HOOK_COMMAND, mergeClaudeSettings } from './claude-settings.js';
+export type { ClaudeSettings, MergeResult } from './claude-settings.js';
 export { planChecks } from './checks.js';
 export type { CheckMode, PlannedCheck } from './checks.js';
 export { evaluate } from './evaluate.js';

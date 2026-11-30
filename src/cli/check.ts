@@ -19,6 +19,17 @@ export type CheckOptions = {
   format: OutputFormat;
   /** Do not run the project checks, only the rules on the diff. */
   noChecks?: boolean;
+  /**
+   * Internal, for the Claude Code hook: run the `checks.on_edit` commands only for this changed file
+   * (path relative to the repository root). The rules on the diff still see the whole change.
+   */
+  checksFile?: string;
+};
+
+/** The structured result of a check: what `runCheck` prints, and what the hook filters. */
+export type CheckOutcome = {
+  report: Report;
+  stats: { files: number; lines: number };
 };
 
 export type CheckDeps = {
@@ -38,7 +49,7 @@ export type CheckResult = {
 };
 
 /** An error the person can fix: it ends the command with exit code 2 and these lines. */
-class CheckFailure extends Error {
+export class CheckFailure extends Error {
   constructor(readonly lines: string[]) {
     super(lines.join('\n'));
   }
@@ -50,7 +61,7 @@ const CONFIG_FILE = '.ai-guard.yml';
  * Paths and messages come from the repository, which is untrusted, and the output is read by an
  * agent: a file name with a line break must not be able to fake an `ai-guard: passed` line.
  */
-function escapeControl(text: string): string {
+export function escapeControl(text: string): string {
   let escaped = '';
   for (const char of text) {
     const code = char.codePointAt(0) as number;
@@ -78,7 +89,8 @@ function describeFinding(finding: Finding): string {
   return [head, ...details.map((line) => `    ${escapeControl(line)}`)].join('\n');
 }
 
-function render(report: Report, stats: { files: number; lines: number }, format: OutputFormat): string {
+/** The report as text lines, or as one JSON object. */
+export function renderReport(report: Report, stats: CheckOutcome['stats'], format: OutputFormat): string {
   if (format === 'json') return `${JSON.stringify({ ok: report.ok, findings: report.findings, stats })}\n`;
 
   const lines = report.findings.map(describeFinding);
@@ -87,13 +99,19 @@ function render(report: Report, stats: { files: number; lines: number }, format:
   return `${lines.join('\n')}\n`;
 }
 
-function failure(lines: string[], format: OutputFormat): CheckResult {
+/** What a command that could not run (exit code 2) prints, for an error thrown while checking. */
+export function failureResult(error: unknown, format: OutputFormat): CheckResult {
+  const lines = error instanceof CheckFailure ? error.lines : [`ai-guard: ${error instanceof Error ? error.message : String(error)}`];
   const stderr = `${lines.map(escapeControl).join('\n')}\n`;
   const stdout = format === 'json' ? `${JSON.stringify({ ok: false, error: lines.join('; ') })}\n` : '';
   return { exitCode: 2, stdout, stderr };
 }
 
-async function check(options: CheckOptions, deps: CheckDeps): Promise<CheckResult> {
+/**
+ * Gets the diff, applies the configuration and runs the checks. Throws `CheckFailure` (or the error
+ * of git) when it cannot do so: callers turn that into exit code 2, never into "passed".
+ */
+export async function collectReport(options: CheckOptions, deps: CheckDeps): Promise<CheckOutcome> {
   if (options.staged && options.base !== undefined) {
     throw new CheckFailure(['ai-guard: --staged and --base cannot be used together']);
   }
@@ -142,7 +160,8 @@ async function check(options: CheckOptions, deps: CheckDeps): Promise<CheckResul
 
   if (options.noChecks !== true) {
     // Against a base the checks are the ones of CI; otherwise the ones for each edited file.
-    const plan = planChecks(config, files, options.base === undefined ? 'edit' : 'ci');
+    const checkable = options.checksFile === undefined ? files : files.filter((file) => file.path === options.checksFile);
+    const plan = planChecks(config, checkable, options.base === undefined ? 'edit' : 'ci');
     if (plan.length > 0) {
       if (blocksChecks(diffReport)) {
         findings.push({ rule: 'checks/skipped', severity: 'warning', message: 'checks not run because the change has blocking findings' });
@@ -161,7 +180,7 @@ async function check(options: CheckOptions, deps: CheckDeps): Promise<CheckResul
 
   const report: Report = { ok: !findings.some((finding) => finding.severity === 'error'), findings };
   const stats = { files: files.length, lines: files.reduce((total, f) => total + f.additions + f.deletions, 0) };
-  return { exitCode: report.ok ? 0 : 1, stdout: render(report, stats, options.format), stderr: '' };
+  return { report, stats };
 }
 
 /**
@@ -186,9 +205,9 @@ function blocksChecks(report: Report): boolean {
  */
 export async function runCheck(options: CheckOptions, deps: CheckDeps): Promise<CheckResult> {
   try {
-    return await check(options, deps);
+    const { report, stats } = await collectReport(options, deps);
+    return { exitCode: report.ok ? 0 : 1, stdout: renderReport(report, stats, options.format), stderr: '' };
   } catch (error) {
-    if (error instanceof CheckFailure) return failure(error.lines, options.format);
-    return failure([`ai-guard: ${error instanceof Error ? error.message : String(error)}`], options.format);
+    return failureResult(error, options.format);
   }
 }

@@ -1,0 +1,50 @@
+# ai-guard configuration for this repository.
+#
+# Every key is optional: the values below are the defaults. This file is always protected, so a
+# change to it needs the approval of a person. Commit it.
+#
+# Patterns are globs relative to the repository root:
+#   - a pattern without a slash also matches the file name in any folder ("*.go", ".env")
+#   - a pattern with a slash is anchored at the root ("api/openapi.yaml", ".github/**")
+#   - hidden files are matched, and a trailing slash means "everything under it" ("data/")
+
+version: 1
+
+# Keep a change small enough for a person to review. "ignore" leaves generated files out of the count.
+limits:
+  max_files: 15
+  max_lines: 400
+  ignore: []
+  # ignore: ["package-lock.json"]
+
+# Files that need the approval of a person to change.
+protected: []
+# protected: ["go.mod", ".github/**", "api/openapi.yaml"]
+
+# Files that must be neither read nor committed. Approval does not lift this.
+never_read: []
+# never_read: [".env", ".env.*", "data/**"]
+
+# Look for secrets in the lines a change adds. "ignore" lists globs to skip, such as test fixtures.
+# `secrets: false` turns it off.
+secrets:
+  enabled: true
+  ignore: []
+
+# Commands to run. There is no shell: a command is a program and its arguments, split on spaces.
+#   {file} is the edited file and {dir} its folder (only in on_edit).
+#   Use `{ run: "...", fail_on_output: true }` when any output of the command means a failure.
+checks:
+  on_edit: {}
+  # on_edit:
+  #   "*.go":
+  #     - run: gofmt -l {file}
+  #       fail_on_output: true
+  #     - go vet ./{dir}
+  ci: []
+  # ci: ["go test ./..."]
+  timeout_seconds: 120
+
+# The merge request label that counts as the approval of a person (no commas).
+approval:
+  label: guard-approved

@@ -3,15 +3,33 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runCheck, type OutputFormat } from './check.js';
+import { runHook } from './hook-claude.js';
+import { runInit } from './init.js';
 
 const HELP = `ai-guard - guardrails for AI agents that generate code
 
 Usage:
   ai-guard check [options]   Check a change against .ai-guard.yml
+  ai-guard init [options]    Create .ai-guard.yml and set up Claude Code (permissions and hooks)
+  ai-guard hook claude       Answer a Claude Code hook event (JSON on stdin)
   ai-guard --version         Print the version and exit
   ai-guard --help            Show this help and exit
 
-Run "ai-guard check --help" for the options of check.
+Run "ai-guard check --help" or "ai-guard init --help" for the options of each command.
+`;
+
+const INIT_HELP = `Usage: ai-guard init [options]
+
+Creates .ai-guard.yml with the default values if it does not exist (it never changes an
+existing one), and adds to the settings of Claude Code:
+  - a deny rule to read and another to edit each "never_read" pattern, and
+  - the PreToolUse and PostToolUse hooks that run "ai-guard hook claude".
+Nothing that is already in the settings is removed or repeated, so it is safe to run again.
+
+Options:
+  --dry-run          Print the resulting settings and write nothing
+  --settings <path>  Settings file of Claude Code (default: <root>/.claude/settings.json)
+  --help             Show this help
 `;
 
 const CHECK_HELP = `Usage: ai-guard check [options]
@@ -37,9 +55,18 @@ Exit codes: 0 passed, 1 findings with severity error, 2 usage, configuration or 
 export type Io = {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** All of stdin, for `hook claude`. */
+  readStdin: () => Promise<string>;
   cwd: string;
   env: NodeJS.ProcessEnv;
 };
+
+async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
+  stream.setEncoding('utf8');
+  let text = '';
+  for await (const chunk of stream) text += chunk;
+  return text;
+}
 
 function readVersion(): string {
   const url = new URL('../../package.json', import.meta.url);
@@ -99,16 +126,58 @@ async function check(args: string[], io: Io): Promise<number> {
   return result.exitCode;
 }
 
+async function init(args: string[], io: Io): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args,
+      options: { 'dry-run': { type: 'boolean' }, settings: { type: 'string' }, help: { type: 'boolean' } },
+      strict: true,
+      allowPositionals: false,
+    });
+  } catch (error) {
+    io.stderr(`${(error as Error).message}\n\n${INIT_HELP}`);
+    return 2;
+  }
+  const { values } = parsed;
+  if (values.help) {
+    io.stdout(INIT_HELP);
+    return 0;
+  }
+
+  const result = await runInit(
+    { dryRun: values['dry-run'] === true, ...(values.settings === undefined ? {} : { settings: values.settings }) },
+    { cwd: io.cwd, env: io.env },
+  );
+  if (result.stdout !== '') io.stdout(result.stdout);
+  if (result.stderr !== '') io.stderr(result.stderr);
+  return result.exitCode;
+}
+
+async function hook(args: string[], io: Io): Promise<number> {
+  if (args.length !== 1 || args[0] !== 'claude') {
+    io.stderr('Usage: ai-guard hook claude (reads the hook event as JSON on stdin)\n');
+    return 2;
+  }
+  const result = await runHook(await io.readStdin(), { cwd: io.cwd, env: io.env });
+  if (result.stdout !== '') io.stdout(result.stdout);
+  if (result.stderr !== '') io.stderr(result.stderr);
+  return result.exitCode;
+}
+
 export async function main(argv: string[], overrides: Partial<Io> = {}): Promise<number> {
   const io: Io = {
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
+    readStdin: () => readAll(process.stdin),
     cwd: process.cwd(),
     env: process.env,
     ...overrides,
   };
 
   if (argv[0] === 'check') return check(argv.slice(1), io);
+  if (argv[0] === 'init') return init(argv.slice(1), io);
+  if (argv[0] === 'hook') return hook(argv.slice(1), io);
 
   let values;
   try {
