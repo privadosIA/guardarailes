@@ -1,1 +1,1 @@
-module example.test/x
+module example.test/x-changed
