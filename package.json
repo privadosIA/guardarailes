@@ -2,6 +2,12 @@
   "name": "@core/ai-guard",
   "version": "0.1.0",
   "description": "Generic guardrails for AI agents that generate code",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/privadosIA/guardarailes.git"
+  },
+  "homepage": "https://github.com/privadosIA/guardarailes#readme",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -11,7 +17,8 @@
   },
   "files": [
     "dist",
-    "templates"
+    "templates",
+    "NOTICE"
   ],
   "scripts": {
     "test": "vitest run",
