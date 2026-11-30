@@ -1,0 +1,57 @@
+# ai-guard for GitHub Actions and Gitea Actions: the hard gate for pull requests.
+#
+# Copy this file to .github/workflows/ai-guard.yml in your repository (see docs/actions.md).
+# GitHub and Gitea run the same format, so the same file serves both.
+#
+# The job runs in pull requests and checks what the pull request changes, from the commit it started from.
+# It fails when the change breaks a rule of the repository's .ai-guard.yml. Make the check "ai-guard"
+# required in the protection of the target branch, so that the pull request cannot be merged until it passes.
+#
+# Approval: a person approves by adding the label named in `approval.label` of .ai-guard.yml (default
+# "guard-approved") to the pull request. Adding or removing a label runs the job again by itself.
+#
+# What you can set in the repository, without editing this file:
+#   variable AI_GUARD_PACKAGE   what npx installs (default "@core/ai-guard", add a version if you want one)
+#   variable AI_GUARD_REGISTRY  the npm registry of that package, such as https://<host>/api/packages/<owner>/npm/
+#   variable AI_GUARD_ARGS      extra options for `ai-guard check`, such as "--no-checks" (split on spaces)
+#   secret   AI_GUARD_NPM_TOKEN a token that can read the package; without it, nothing is written about the registry
+
+name: ai-guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+# The job only reads the repository. Findings go to the log and to annotations, which need no write access.
+permissions:
+  contents: read
+
+# Only the last event of a pull request counts: it carries the most recent labels.
+concurrency:
+  group: ai-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ai-guard:
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history, to find the point where the pull request started.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Build ai-guard from this repository (test variant: the package is not in a registry GitHub can read)
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check the change
+        env:
+          AI_GUARD_ARGS: ${{ vars.AI_GUARD_ARGS }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node dist/cli/main.js check --base "$BASE_SHA" --approval-labels-json "$PR_LABELS" --format github $AI_GUARD_ARGS

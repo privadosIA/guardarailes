@@ -1,0 +1,3 @@
+protected: [go.mod]
+limits:
+  max_files: 15
