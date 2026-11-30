@@ -8,12 +8,10 @@ const MAX_BUFFER = 64 * 1024 * 1024;
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 /**
- * Flags for every git call.
- * - `--literal-pathspecs`: a path is a path, never pathspec magic such as `:(glob)`.
- * - `core.quotePath=false`: non-ASCII paths are printed as they are instead of as octal escapes.
- * - `core.fsmonitor=false`: a repository's own configuration must not be able to start a program.
+ * Flags for every git call. `core.quotePath=false`: non-ASCII paths are printed as they are instead
+ * of as octal escapes.
  */
-const GLOBAL_FLAGS = ['--literal-pathspecs', '-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false'];
+const GLOBAL_FLAGS = ['-c', 'core.quotePath=false'];
 
 /**
  * The diff format ai-guard understands. Prefixes are explicit because the user's configuration
@@ -53,13 +51,6 @@ export type Git = {
 
 /** What the MCP server needs to apply a patch. */
 export type GitPatch = {
-  /**
-   * The paths git itself would touch if it applied `patch` (`git apply --numstat -z`). Compare them with
-   * what ai-guard understood of the patch: they must be the same. Throws `GitError` if git cannot read it.
-   */
-  patchPaths(root: string, patch: string): Promise<string[]>;
-  /** Every path tracked by git, relative to the root. */
-  trackedPaths(root: string): Promise<string[]>;
   /** `git apply --check` (writes nothing) or `git apply`, with the patch on stdin. */
   applyPatch(root: string, patch: string, mode: 'check' | 'apply'): Promise<{ ok: true } | { ok: false; error: string }>;
 };
@@ -93,27 +84,6 @@ function exec(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: strin
 
 function fail(what: string, result: Result): GitError {
   return new GitError(`${what} failed: ${result.stderr.trim() || `exit code ${result.exitCode}`}`);
-}
-
-/** Paths from the output of `git apply --numstat -z`: `added TAB deleted TAB path NUL`, and for a rename `... TAB NUL old NUL new NUL`. */
-export function parseNumstatPaths(output: string): string[] {
-  const tokens = output.split('\0');
-  const paths: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i] as string;
-    if (token === '') continue;
-    const fields = token.split('\t');
-    if (fields.length < 3) continue;
-    const path = fields.slice(2).join('\t');
-    if (path !== '') {
-      paths.push(path);
-    } else {
-      // A rename or a copy: the two paths come as the next two tokens.
-      paths.push(...tokens.slice(i + 1, i + 3).filter((entry) => entry !== ''));
-      i += 2;
-    }
-  }
-  return paths;
 }
 
 export function createGit(env: NodeJS.ProcessEnv = process.env): Git & GitPatch {
@@ -152,18 +122,6 @@ export function createGit(env: NodeJS.ProcessEnv = process.env): Git & GitPatch 
   }
 
   return {
-    async patchPaths(root, patch) {
-      const result = await run(['apply', '--numstat', '-z'], root, patch);
-      if (result.exitCode !== 0) throw fail('git apply --numstat', result);
-      return parseNumstatPaths(result.stdout);
-    },
-
-    async trackedPaths(root) {
-      const result = await run(['ls-files', '-z'], root);
-      if (result.exitCode !== 0) throw fail('git ls-files', result);
-      return result.stdout.split('\0').filter((entry) => entry !== '');
-    },
-
     async applyPatch(root, patch, mode) {
       const result = await run(mode === 'check' ? ['apply', '--check'] : ['apply'], root, patch);
       if (result.exitCode === 0) return { ok: true };

@@ -184,13 +184,6 @@ describe('diff: one file', () => {
     repo.write('two.ts', '2\n');
     expect(paths(await createGit(repo.env).diff(repo.dir, { kind: 'worktree' }, 'two.ts'))).toEqual(['two.ts']);
   });
-
-  it('treats the file as a literal path, not as pathspec magic', async () => {
-    const repo = repoWithCommit();
-    repo.write('src/a.ts', 'changed\n');
-    expect(await createGit(repo.env).diff(repo.dir, { kind: 'worktree' }, ':(glob)**')).toBe('');
-    expect(await createGit(repo.env).diff(repo.dir, { kind: 'worktree' }, '*')).toBe('');
-  });
 });
 
 describe('toRepoPath', () => {

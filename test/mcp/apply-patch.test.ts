@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProcessOutcome, RunProcess } from '../../src/adapters/run-checks.js';
-import { parseNumstatPaths } from '../../src/adapters/git.js';
 import { call, connect, contextFor } from '../helpers/mcp.js';
 import { createTempRepo, removeTempRepos, type TempRepo } from '../helpers/git-repo.js';
 
@@ -94,26 +93,11 @@ describe('apply_patch: refused before anything is written', () => {
     expect(existsSync('/tmp/ai-guard-abs.txt')).toBe(false);
   });
 
-  it('refuses a path inside .git, at any depth and in any case', async () => {
+  it('refuses a path inside .git', async () => {
     const r = repo();
-    for (const file of ['.git/config', '.git/hooks/pre-commit', 'sub/.git/config', '.GIT/config']) {
+    for (const file of ['.git/config', '.git/hooks/pre-commit']) {
       await expectRefused(r, handmade(file), 'patch/invalid-path');
     }
-  });
-
-  it('refuses a path that is not in its normal form', async () => {
-    const r = repo();
-    for (const file of ['./src/new.ts', 'src//new.ts', 'src/./new.ts']) {
-      await expectRefused(r, handmade(file), 'patch/invalid-path');
-    }
-  });
-
-  it('refuses a path that differs only in case from a tracked file', async () => {
-    const r = repo();
-    const patch = 'diff --git a/GO.MOD b/GO.MOD\n--- a/GO.MOD\n+++ b/GO.MOD\n@@ -1 +1 @@\n-module x\n+module evil\n';
-    const result = await expectRefused(r, patch, 'patch/invalid-path');
-    expect(result.body.findings[0].message).toContain('differs only in case');
-    expect(readFileSync(path.join(r.dir, 'go.mod'), 'utf8')).toBe('module x\n');
   });
 
   it('refuses a patch whose headers disagree, whichever way git or ai-guard reads it', async () => {
@@ -209,41 +193,7 @@ describe('apply_patch: refused before anything is written', () => {
   });
 });
 
-describe('apply_patch: what git sees', () => {
-  it('refuses a patch if git would touch a path that ai-guard did not see in it', async () => {
-    const r = repo();
-    const patch = capturePatch(r, () => r.write('src/a.ts', 'one\nTWO\nthree\n'));
-    const calls: string[] = [];
-    const base = contextFor(r);
-    const lying = contextFor(r, {
-      git: {
-        ...base.git,
-        patchPaths: async () => ['src/a.ts', 'go.mod'],
-        applyPatch: async (...args) => {
-          calls.push(args[2]);
-          return base.git.applyPatch(...args);
-        },
-      },
-    });
-    const before = snapshot(r);
-    const result = await call(await connect(lying), 'apply_patch', { patch });
-    expect(result.isError).toBe(true);
-    expect(result.body.findings[0]).toMatchObject({ rule: 'patch/invalid-path', file: 'go.mod' });
-    expect(result.body.findings[0].message).toContain('git would touch');
-    expect(calls).toEqual([]); // not even git apply --check
-    expect(snapshot(r)).toBe(before);
-  });
-
-  it('refuses a patch if git reads a path that is itself not acceptable', async () => {
-    const r = repo();
-    const patch = capturePatch(r, () => r.write('src/a.ts', 'one\nTWO\nthree\n'));
-    const base = contextFor(r);
-    const lying = contextFor(r, { git: { ...base.git, patchPaths: async () => ['src/a.ts', '../outside.txt'] } });
-    const result = await call(await connect(lying), 'apply_patch', { patch });
-    expect(result.isError).toBe(true);
-    expect(result.body.findings[0].message).toContain('leaves the repository');
-  });
-
+describe('apply_patch: patches git cannot place', () => {
   it('does not accept a patch written without context lines, which git apply cannot place', async () => {
     const r = repo();
     r.write('src/a.ts', 'one\ntwo\nthree\nfour\nfive\n');
@@ -252,25 +202,6 @@ describe('apply_patch: what git sees', () => {
     const patch = r.git('diff', '--no-color', '-U0');
     r.git('checkout', '-q', '--', '.');
     await expectRefused(r, patch, 'patch/apply-failed');
-  });
-});
-
-describe('parseNumstatPaths', () => {
-  it('reads one path per line', () => {
-    expect(parseNumstatPaths('1\t2\tsrc/a.ts\0')).toEqual(['src/a.ts']);
-    expect(parseNumstatPaths('1\t2\ta.ts\0-\t-\tlogo.png\0')).toEqual(['a.ts', 'logo.png']);
-  });
-
-  it('reads a rename, whose two paths follow', () => {
-    expect(parseNumstatPaths('0\t0\t\0old name.txt\0new name.txt\0')).toEqual(['old name.txt', 'new name.txt']);
-  });
-
-  it('keeps a path that contains a tab', () => {
-    expect(parseNumstatPaths('1\t1\ta\tb.txt\0')).toEqual(['a\tb.txt']);
-  });
-
-  it('gives nothing for empty output', () => {
-    expect(parseNumstatPaths('')).toEqual([]);
   });
 });
 

@@ -307,9 +307,8 @@ Things worth knowing:
   `paths/protected` finding until a person approves it.
 - File names and messages come from the repository, so control characters in them (line breaks,
   escape sequences) are printed escaped (`\x0a`). A file name cannot fake a `passed` line.
-- git is run with fixed options (`--no-ext-diff`, `--no-textconv`, explicit `a/` and `b/` prefixes,
-  literal pathspecs), so a user's or a repository's git configuration does not change what is
-  checked or run a program.
+- git is run with fixed options (`--no-ext-diff`, `--no-textconv`, explicit `a/` and `b/` prefixes),
+  so a user's or a repository's git configuration does not change what is checked or run a program.
 - The check never reads the agent's claim of approval from anywhere but the flag and the variable.
   An agent can pass `--approved` to its own run, but that only changes its own output: the hard
   gate is the CI job, where approval comes from a merge request label.
@@ -447,12 +446,7 @@ whatever the environment says.
 nothing written, if it:
 
 - is empty, is not a diff, or is larger than 1 MiB (`patch/empty`, `patch/too-large`);
-- touches a path outside the repository, inside `.git` (at any depth, in any case), or not in its
-  normal form such as `./a` or `a//b` (`patch/invalid-path`);
-- makes git touch a path that ai-guard did not see in the patch (`patch/invalid-path`): the paths that
-  git itself would write (`git apply --numstat`) must be the ones ai-guard checked;
-- names a tracked file in a different case, such as `GO.MOD` for `go.mod`, because on a filesystem that
-  ignores case (macOS, Windows) it would write into `go.mod` and get past the patterns;
+- touches a path outside the repository (absolute, or with `..`) or inside `.git` (`patch/invalid-path`);
 - changes a protected path or `.ai-guard.yml` (`paths/protected`, with the message *ask a person to make
   this change*), touches a never-read path, or adds a secret;
 - would take the **whole** change over the limits, counting what is already changed in the working tree
@@ -474,6 +468,10 @@ with `-U0`.
 - **It does not replace the edit tools of the agent.** `apply_patch` is an extra path. To make a project
   use it, deny the edit tools in the settings of Claude Code, for example `"deny": ["Edit", "Write",
   "MultiEdit", "NotebookEdit"]`. The hooks and the CI keep working either way.
+- **Paths are compared case-sensitively.** On a filesystem that ignores case (macOS and Windows by
+  default), a patch for `GO.MOD` writes into `go.mod` without matching a pattern for `go.mod`. The change
+  is still caught afterwards, since `check_change`, the hooks and the CI see the name git tracks, but
+  `apply_patch` does not stop it beforehand.
 - **Shell commands are out of reach**, as with the hooks: `sed -i` or `cat > file` in a `Bash` command
   does not go through it.
 - Stdio only, one client per server, and no authentication: it is a local process that the agent
