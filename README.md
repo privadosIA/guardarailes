@@ -279,10 +279,12 @@ It is the one command behind every entry point: only the origin of the diff chan
   `CI_MERGE_REQUEST_LABELS`), and approves the change if one of them is **exactly** `approval.label`
   of the configuration. It combines with `--approved` and `AI_GUARD_APPROVED` (any of them approves).
 - `--approval-labels-json <json>` is the same with the labels as a **JSON array of strings**, such as
-  `'["bug","guard-approved"]'`. Use it with GitHub and Gitea, where a label name may contain commas: the
-  label `bug,guard-approved` is one label, not two, and it does not approve. An empty value means no
-  labels; anything that is not an array of strings is exit code `2`, because a doubt is never resolved by
-  approving.
+  `'["bug","guard-approved"]'`. It is the form the GitHub and Gitea workflow uses. With a list separated by
+  commas, a label whose name contains a comma would be read as two labels, one of them the approval label;
+  with an array it is always one label, and it does not approve. (GitHub does not allow a comma in a label
+  name, so there it cannot happen; it has not been checked for Gitea, and the array does not depend on it.)
+  An empty value means no labels; anything that is not an array of strings is exit code `2`, because a
+  doubt is never resolved by approving.
 - `--codequality <path>` also writes a [GitLab Code Quality](docs/gitlab.md) report to `<path>`: one
   entry per finding, written even when the check fails, and an empty list when the command cannot run
   (exit code `2`). If the report cannot be written, that is an error too.

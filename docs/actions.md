@@ -80,8 +80,10 @@ A rule such as `paths/protected` can be lifted by a person. In a pull request th
 **label**: the one named in `approval.label` of `.ai-guard.yml` (by default `guard-approved`). The
 workflow gives `ai-guard check` all the labels of the pull request as a JSON array
 (`--approval-labels-json`), and the comparison is **exact**: `guard-approved-later` and `Guard-Approved`
-do not count, and neither does a label such as `bug,guard-approved`, which is **one** label whose name has
-a comma in it. That is why the labels travel as a JSON array and not as a list separated by commas.
+do not count. The labels travel as a JSON array and not as a list separated by commas so that a label
+whose name contains a comma, such as `bug,guard-approved`, is **one** label and does not approve. GitHub
+does not allow commas in label names, so this protects against a platform that does; it has not been
+checked for Gitea.
 
 - Adding or removing a label runs the job again. In Gitea this relies on the `labeled` and `unlabeled`
   activity types of the `pull_request` event; if the job does not start after you label, re-run it from
@@ -105,7 +107,9 @@ label its own pull request can approve its own change.
   controls. It is the usual cause of injections in workflows.
 - **Nothing from the event is written inside a script.** The base commit, the labels and the package go
   through `env` and are used between quotes. A label name is typed by a person: written into a `run`
-  script it would become code (`"; curl ... | sh; "`). A test checks that no `run` step contains
+  script it would become code (`"; curl ... | sh; "`). GitHub accepts quotes and semicolons in a label
+  name (this was tested with a label called `"; echo INJECTED; echo "`, and the job treated it as data:
+  it did not approve the pull request and ran nothing). A test checks that no `run` step contains
   `${{ ... }}`.
 - **Actions are pinned to the hash of a commit,** with the version as a comment: a tag can be moved,
   a hash cannot.
@@ -125,6 +129,22 @@ work, the package has to be readable without a token.
 | Annotations on the pull request | Yes | No: they are lines of the log |
 | Re-run on label change | Yes | When your version supports `labeled` and `unlabeled`; otherwise re-run by hand |
 | Variables and secrets | `vars` and `secrets` | The same |
+| Commas in a label name | Not allowed | Not checked |
+| Tested with the workflow | Yes, see below | Not yet |
+
+## What has been tested
+
+The workflow was run on **GitHub**, in a pull request that changed a protected file, with a variant of the
+template that builds ai-guard from the repository instead of installing it from a registry (the package
+was not published yet):
+
+- With no label, the job failed, with an annotation on the protected file and `PR_LABELS` equal to `[]`.
+- Adding the approval label started the job again **by itself**, and it passed.
+- Removing the label started it again, and it failed.
+- A label whose name had quotes and a command in it did not approve the pull request and ran nothing.
+
+It has **not** been tested on Gitea yet, nor the step that points npm at a registry with a token (that step
+is tested by running its script). On Gitea, check first that adding a label starts the job.
 
 ## Troubleshooting
 
