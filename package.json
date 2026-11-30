@@ -1,5 +1,5 @@
 {
-  "name": "ai-guard",
+  "name": "@core/ai-guard",
   "version": "0.1.0",
   "description": "Generic guardrails for AI agents that generate code",
   "type": "module",
@@ -16,7 +16,8 @@
   "scripts": {
     "test": "vitest run",
     "lint": "eslint .",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

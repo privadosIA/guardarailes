@@ -49,10 +49,12 @@ Options:
   --approval-labels <list>
                      Comma-separated labels of the merge request: approved if one is exactly
                      the "approval.label" of .ai-guard.yml (GitLab: "$CI_MERGE_REQUEST_LABELS")
+  --approval-labels-json <json>
+                     The same as a JSON array of strings (GitHub and Gitea: label names may contain commas)
   --codequality <path>
                      Also write a GitLab Code Quality report to <path>, even if the check fails
   --no-checks        Do not run the commands of "checks" in .ai-guard.yml, only the rules on the diff
-  --format <format>  "text" (default) or "json"
+  --format <format>  "text" (default), "json", or "github" (the text plus workflow annotations)
   --help             Show this help
 
 Exit codes: 0 passed, 1 findings with severity error, 2 usage, configuration or git error.
@@ -92,6 +94,7 @@ async function check(args: string[], io: Io): Promise<number> {
         config: { type: 'string' },
         approved: { type: 'boolean' },
         'approval-labels': { type: 'string' },
+        'approval-labels-json': { type: 'string' },
         codequality: { type: 'string' },
         'no-checks': { type: 'boolean' },
         format: { type: 'string' },
@@ -112,8 +115,8 @@ async function check(args: string[], io: Io): Promise<number> {
   }
 
   const format = values.format ?? 'text';
-  if (format !== 'text' && format !== 'json') {
-    io.stderr(`Invalid --format "${format}": use "text" or "json"\n`);
+  if (format !== 'text' && format !== 'json' && format !== 'github') {
+    io.stderr(`Invalid --format "${format}": use "text", "json" or "github"\n`);
     return 2;
   }
 
@@ -125,6 +128,7 @@ async function check(args: string[], io: Io): Promise<number> {
       ...(values.config === undefined ? {} : { config: values.config }),
       approved: values.approved === true,
       ...(values['approval-labels'] === undefined ? {} : { approvalLabels: values['approval-labels'] }),
+      ...(values['approval-labels-json'] === undefined ? {} : { approvalLabelsJson: values['approval-labels-json'] }),
       ...(values.codequality === undefined ? {} : { codequality: values.codequality }),
       noChecks: values['no-checks'] === true,
       format: format as OutputFormat,

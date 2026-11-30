@@ -1,5 +1,8 @@
 # ai-guard in GitLab CI
 
+> This is a **secondary route**. The main one is the workflow for GitHub and Gitea Actions, see
+> [docs/actions.md](actions.md). Use this page if your pull requests live in GitLab.
+
 The hooks inside an agent help, but the agent (or a person in a hurry) can skip them. The gate that
 does not depend on anyone is the pipeline of the merge request: if `ai-guard check` fails, the merge
 request cannot be merged.
@@ -31,12 +34,12 @@ workflow:
 
 ## 1. Publish ai-guard
 
-ai-guard lives in a private GitLab, so the natural place to publish it is that GitLab's npm package
-registry.
+If your code lives in a private GitLab, the natural place to publish ai-guard is that GitLab's npm
+package registry. (To publish it in a Gitea registry instead, see [docs/publishing.md](publishing.md).)
 
 - The name of a package in the GitLab registry must be **scoped** with the root namespace of the
   project that publishes it: `@<group>/ai-guard`. The `package.json` of this repository says
-  `ai-guard`, so set the scoped name when you publish.
+  `@core/ai-guard`, so set the name of your group when you publish.
 - A version can only be published once. Bump it for each release (`npm version patch`).
 
 A job that publishes when you push a tag:

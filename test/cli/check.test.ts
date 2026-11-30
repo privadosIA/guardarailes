@@ -765,3 +765,149 @@ describe('check: approval by merge request label', () => {
     expect((await check(r, { base: 'main', approvalLabels: 'guard-approved' })).exitCode).toBe(0);
   });
 });
+
+describe('check: approval by labels given as JSON', () => {
+  const touchGoMod = (r: TempRepo): void => r.write('go.mod', 'module y\n');
+
+  it('approves when the array contains the configured label', async () => {
+    const r = repo();
+    touchGoMod(r);
+    expect((await check(r, { approvalLabelsJson: '["bug","guard-approved"]' })).exitCode).toBe(0);
+  });
+
+  it('does not approve with a label that contains commas, which is not split', async () => {
+    const r = repo();
+    touchGoMod(r);
+    expect((await check(r, { approvalLabelsJson: '["bug,guard-approved"]' })).exitCode).toBe(1);
+    expect((await check(r, { approvalLabelsJson: '["guard-approved,bug"]' })).exitCode).toBe(1);
+  });
+
+  it('does not approve with a label that only looks like it', async () => {
+    const r = repo();
+    touchGoMod(r);
+    for (const labels of ['["Guard-Approved","guard-approved-later"]', '["guard-approved "]', '[" guard-approved"]', '["guard"]']) {
+      expect((await check(r, { approvalLabelsJson: labels })).exitCode).toBe(1);
+    }
+  });
+
+  it('exits 2 when the value is not an array of strings, and says what it expects', async () => {
+    const r = repo();
+    touchGoMod(r);
+    for (const value of ['guard-approved', '[1,2]', '{"a":1}', '["a",1]', 'null', '"guard-approved"', '[', '[["guard-approved"]]']) {
+      const result = await check(r, { approvalLabelsJson: value });
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain('JSON array of strings');
+    }
+  });
+
+  it('does not touch git or the configuration before refusing a bad value', async () => {
+    const outside = mkdtempSync(path.join(tmpdir(), 'ai-guard-json-norepo-'));
+    const r = createTempRepo();
+    const result = await runCheck({ ...DEFAULTS, approvalLabelsJson: 'nope' }, { cwd: outside, env: { ...r.env, GIT_CEILING_DIRECTORIES: tmpdir() } });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('JSON array of strings');
+    expect(result.stderr).not.toContain('Not a git repository');
+  });
+
+  it('treats no labels as not approved, without an error', async () => {
+    const r = repo();
+    touchGoMod(r);
+    for (const value of ['[]', '', '   ']) {
+      expect((await check(r, { approvalLabelsJson: value })).exitCode).toBe(1);
+    }
+  });
+
+  it('is combined with the other ways of approving: any of them approves', async () => {
+    const r = repo();
+    touchGoMod(r);
+    expect((await check(r, { approvalLabelsJson: '["bug"]', approved: true })).exitCode).toBe(0);
+    expect((await check(r, { approvalLabelsJson: '["bug"]' }, { AI_GUARD_APPROVED: 'true' })).exitCode).toBe(0);
+    expect((await check(r, { approvalLabelsJson: '["bug"]', approvalLabels: 'guard-approved' })).exitCode).toBe(0);
+  });
+
+  it('uses the label of the configuration', async () => {
+    const r = repo('protected: [go.mod]\napproval:\n  label: "review::ok"\n');
+    touchGoMod(r);
+    expect((await check(r, { approvalLabelsJson: '["guard-approved"]' })).exitCode).toBe(1);
+    expect((await check(r, { approvalLabelsJson: '["review::ok"]' })).exitCode).toBe(0);
+  });
+
+  it('does not lift a secret, as no approval does', async () => {
+    const r = repo();
+    r.write('src/new.ts', `${GITHUB_TOKEN}\n`);
+    expect((await check(r, { approvalLabelsJson: '["guard-approved"]' })).exitCode).toBe(1);
+  });
+
+  it('writes the usage error to the JSON output too, as the other exit-2 cases do', async () => {
+    const result = await check(repo(), { approvalLabelsJson: 'nope', format: 'json' });
+    expect(result.exitCode).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false });
+  });
+});
+
+describe('check: --format github', () => {
+  it('writes the text lines and an annotation for the finding, and exits 1', async () => {
+    const r = repo('limits:\n  max_files: 1\n');
+    r.write('src/a.ts', 'changed\n');
+    r.write('src/b.ts', 'new\n');
+    const result = await check(r, { format: 'github' });
+    expect(result.exitCode).toBe(1);
+    const lines = result.stdout.trimEnd().split('\n');
+    expect(lines).toContain('::error title=limits/max-files::2 files changed, max 1');
+    expect(lines.some((line) => line.startsWith('error limits/max-files '))).toBe(true);
+    expect(lines.at(-1)).toBe('ai-guard: failed with 1 errors');
+  });
+
+  it('writes the file and the line of a secret in the annotation, without the secret', async () => {
+    const r = repo();
+    r.write('src/new.ts', `one\n${GITHUB_TOKEN}\n`);
+    const result = await check(r, { format: 'github' });
+    expect(result.stdout).toContain('::error file=src/new.ts,line=2,title=secrets/github-token::GitHub token detected (ghp_****)');
+    expect(result.stdout).not.toContain(GITHUB_TOKEN);
+  });
+
+  it('writes a warning annotation for checks that were not run', async () => {
+    const r = repo('checks:\n  on_edit:\n    "*.ts":\n      - tool {file}\n');
+    r.write('src/new.ts', `${GITHUB_TOKEN}\n`);
+    const result = await check(r, { format: 'github' });
+    expect(result.stdout).toContain('::warning title=checks/skipped::checks not run because the change has blocking findings');
+  });
+
+  it('writes no annotation and ends with passed when the change passes', async () => {
+    const r = repo();
+    r.write('src/a.ts', 'changed\n');
+    const result = await check(r, { format: 'github' });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).not.toContain('::');
+    expect(result.stdout.trimEnd().split('\n').at(-1)).toMatch(/^ai-guard: passed/);
+  });
+
+  it('cannot be made to run a workflow command by the name of a file', async () => {
+    const r = repo('never_read: ["evil*"]\n');
+    r.write('evil,title=x::y\n::set-output name=ok::true.txt', 'x\n');
+    const result = await check(r, { format: 'github' });
+    expect(result.exitCode).toBe(1);
+    const lines = result.stdout.split('\n');
+    expect(lines.filter((line) => line.startsWith('::') && !line.startsWith('::error file=evil'))).toEqual([]);
+    expect(lines.filter((line) => line.startsWith('::set-output'))).toEqual([]);
+    expect(result.stdout).toContain('%0A');
+    expect(result.stdout).toContain('%3A%3Aset-output');
+  });
+
+  it('indents what a tool printed and escapes it in the annotation, so it cannot start a command either', async () => {
+    const r = goRepo();
+    r.write('pkg/a.go', 'package pkg\n// edited\n');
+    const { run } = fakeRunner((c) => (c.program === 'go' ? { exitCode: 1, stderr: '::set-output name=x::y\n::error::fake' } : {}));
+    const result = await checkWith(r, run, { format: 'github' });
+    const lines = result.stdout.split('\n');
+    expect(lines.filter((line) => line.startsWith('::set-output') || line.startsWith('::error::fake'))).toEqual([]);
+    // In the data of an annotation only %, CR and LF are escaped, so what follows the %0A is plain text, not a command.
+    expect(result.stdout).toContain('%0A::error::fake');
+  });
+
+  it('still reports the errors of usage with exit code 2', async () => {
+    const result = await check(repo(), { format: 'github', base: 'nope' });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('Unknown base ref');
+  });
+});

@@ -10,12 +10,13 @@ them from every place the agent (or a person in a hurry) could bypass:
 | --- | --- | --- |
 | CLI `ai-guard check` | On demand, or from a pre-commit hook | available |
 | Claude Code hook | Before and after each tool call of the agent | available |
-| GitLab CI template | In the merge request pipeline | available, see [docs/gitlab.md](docs/gitlab.md) |
+| GitHub and Gitea Actions workflow | In the pull request, from the same file | available, see [docs/actions.md](docs/actions.md) |
+| GitLab CI template | In the merge request pipeline (secondary route) | available, see [docs/gitlab.md](docs/gitlab.md) |
 | MCP server | When any MCP-capable agent calls its tools | available |
 
 > **Status: in development.** The rules and the four entry points work: the CLI, the Claude Code
-> hook, the GitLab CI template and the MCP server. The package is not published yet (see
-> [docs/gitlab.md](docs/gitlab.md) for how to publish it in your GitLab).
+> hook, the GitHub and Gitea Actions workflow (and a GitLab CI template) and the MCP server. The
+> package is not published yet (see [docs/publishing.md](docs/publishing.md) for how to publish it).
 
 ## How it works
 
@@ -256,8 +257,9 @@ text and can be anything your repository runs.
 ## CLI
 
 ```sh
-ai-guard check [--staged | --base <ref>] [--file <path>] [--config <path>] [--approved | --approval-labels <list>]
-               [--codequality <path>] [--no-checks] [--format text|json]
+ai-guard check [--staged | --base <ref>] [--file <path>] [--config <path>]
+               [--approved | --approval-labels <list> | --approval-labels-json <json>]
+               [--codequality <path>] [--no-checks] [--format text|json|github]
 ```
 
 `ai-guard check` gets the diff with git, applies the `.ai-guard.yml` of the repository and reports.
@@ -276,6 +278,11 @@ It is the one command behind every entry point: only the origin of the diff chan
 - `--approval-labels <list>` takes the labels of a merge request, separated by commas (GitLab's
   `CI_MERGE_REQUEST_LABELS`), and approves the change if one of them is **exactly** `approval.label`
   of the configuration. It combines with `--approved` and `AI_GUARD_APPROVED` (any of them approves).
+- `--approval-labels-json <json>` is the same with the labels as a **JSON array of strings**, such as
+  `'["bug","guard-approved"]'`. Use it with GitHub and Gitea, where a label name may contain commas: the
+  label `bug,guard-approved` is one label, not two, and it does not approve. An empty value means no
+  labels; anything that is not an array of strings is exit code `2`, because a doubt is never resolved by
+  approving.
 - `--codequality <path>` also writes a [GitLab Code Quality](docs/gitlab.md) report to `<path>`: one
   entry per finding, written even when the check fails, and an empty list when the command cannot run
   (exit code `2`). If the report cannot be written, that is an error too.
@@ -286,6 +293,11 @@ It is the one command behind every entry point: only the origin of the diff chan
   secret. `--staged` and `--base` cannot be combined.
 - `--format json` prints one JSON object, `{"ok", "findings", "stats": {"files", "lines"}}`, instead of
   one line per finding.
+- `--format github` prints the usual text lines **and**, before them, one workflow annotation per finding:
+  `::error file=src/a.ts,line=3,title=secrets/github-token::GitHub token detected (ghp_****)`, or
+  `::warning` for a warning. GitHub shows them on the pull request; Gitea leaves them as lines of the log.
+  The data is escaped as the format asks (`%`, line breaks, and in the file and title also `:` and `,`),
+  so a file name or a message cannot end the command and start another one.
 
 Text output is one line per finding, `<severity> <rule> <file>:<line> <message>`, followed by
 `ai-guard: passed (N files, M lines)` or `ai-guard: failed with K errors`.
@@ -537,7 +549,10 @@ The project was built in twelve steps, one after another. Each one added a piece
 
 User documentation is written in English under `docs/` as each entry point lands:
 
-- [GitLab CI](docs/gitlab.md): publishing ai-guard, including the template, approving with a label,
-  making the job mandatory.
+- [GitHub and Gitea Actions](docs/actions.md): the workflow for pull requests, approving with a label,
+  making the check required. This is the main route for a hard gate.
+- [GitLab CI](docs/gitlab.md): the same for GitLab, as a secondary route.
+- [Publishing](docs/publishing.md): publish `@core/ai-guard` to the npm registry of Gitea and install it
+  in a project.
 
 The configuration reference, the rules and the CLI are described above in this README.

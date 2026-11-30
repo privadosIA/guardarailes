@@ -127,4 +127,26 @@ describe('main', () => {
   it('lists mcp in the help', async () => {
     expect((await run(['--help'])).stdout).toContain('ai-guard mcp');
   });
+
+  it('accepts --approval-labels-json and lists it in the help of check', async () => {
+    const accepted = await run(['check', '--approval-labels-json', '["bug"]', '--help']);
+    expect(accepted.code).toBe(0);
+    expect(accepted.stderr).toBe('');
+    expect((await run(['check', '--help'])).stdout).toContain('--approval-labels-json');
+  });
+
+  it('accepts an empty --approval-labels-json, as a variable that was not defined arrives', async () => {
+    const result = await run(['check', '--approval-labels-json', '', '--help']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+  });
+
+  it('accepts --format github and exits 2 for an unknown format', async () => {
+    const ok = await run(['check', '--format', 'github', '--help']);
+    expect(ok.code).toBe(0);
+    expect(ok.stdout).toContain('github');
+    const bad = await run(['check', '--format', 'xml']);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('"github"');
+  });
 });

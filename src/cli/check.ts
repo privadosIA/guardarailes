@@ -4,8 +4,10 @@ import { createGit, toRepoPath, type DiffSource, type Git } from '../adapters/gi
 import { runChecks, runProcess, type RunProcess } from '../adapters/run-checks.js';
 import { evaluate, parseDiff, planChecks, type Config, type Finding, type Report } from '../core/index.js';
 import { writeCodeQuality } from './codequality.js';
+import { escapeControl } from './escape.js';
+import { toAnnotations } from './github-annotations.js';
 
-export type OutputFormat = 'text' | 'json';
+export type OutputFormat = 'text' | 'json' | 'github';
 
 export type CheckOptions = {
   /** Only what is in the index, compared with HEAD. */
@@ -22,6 +24,11 @@ export type CheckOptions = {
    * approved if one of them is exactly `approval.label` of the configuration.
    */
   approvalLabels?: string;
+  /**
+   * The labels of the merge or pull request as a JSON array of strings (GitHub and Gitea allow commas in a
+   * label name, so a comma-separated list could not tell `a,b` from `a` and `b`). Anything else is a usage error.
+   */
+  approvalLabelsJson?: string;
   format: OutputFormat;
   /**
    * Also write a GitLab Code Quality report to this path (relative to the current folder): always,
@@ -68,34 +75,39 @@ export class CheckFailure extends Error {
 
 const CONFIG_FILE = '.ai-guard.yml';
 
-/**
- * Paths and messages come from the repository, which is untrusted, and the output is read by an
- * agent: a file name with a line break must not be able to fake an `ai-guard: passed` line.
- */
-export function escapeControl(text: string): string {
-  let escaped = '';
-  for (const char of text) {
-    const code = char.codePointAt(0) as number;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
-      escaped += `\\x${code.toString(16).padStart(2, '0')}`;
-    } else if (code === 0x2028 || code === 0x2029 || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) {
-      // Line and paragraph separators and text-direction controls: they also change what a reader sees.
-      escaped += `\\u${code.toString(16).padStart(4, '0')}`;
-    } else {
-      escaped += char;
-    }
-  }
-  return escaped;
-}
+export { escapeControl } from './escape.js';
 
 /** Whether `labels` (comma-separated) contains exactly `label`. Case matters: `Guard-Approved` is another label. */
 function hasLabel(labels: string | undefined, label: string): boolean {
   return labels !== undefined && labels.split(',').some((candidate) => candidate.trim() === label);
 }
 
+/**
+ * The labels given as a JSON array. An empty value means no labels (a variable that was not defined arrives
+ * empty); anything that is not an array of strings is refused, since the doubt is never resolved by approving.
+ */
+function parseLabelsJson(value: string | undefined): string[] {
+  if (value === undefined || value.trim() === '') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    parsed = undefined;
+  }
+  if (!Array.isArray(parsed) || !parsed.every((label): label is string => typeof label === 'string')) {
+    throw new CheckFailure(['ai-guard: --approval-labels-json expects a JSON array of strings, such as \'["bug","guard-approved"]\'']);
+  }
+  return parsed;
+}
+
 /** A person approved if they said so with the flag or the variable, or labelled the merge request. */
-function isApproved(options: CheckOptions, env: NodeJS.ProcessEnv, config: Config): boolean {
-  return options.approved || /^true$/i.test(env['AI_GUARD_APPROVED'] ?? '') || hasLabel(options.approvalLabels, config.approval.label);
+function isApproved(options: CheckOptions, env: NodeJS.ProcessEnv, config: Config, jsonLabels: readonly string[]): boolean {
+  return (
+    options.approved ||
+    /^true$/i.test(env['AI_GUARD_APPROVED'] ?? '') ||
+    hasLabel(options.approvalLabels, config.approval.label) ||
+    jsonLabels.includes(config.approval.label)
+  );
 }
 
 function describeFinding(finding: Finding): string {
@@ -106,14 +118,18 @@ function describeFinding(finding: Finding): string {
   return [head, ...details.map((line) => `    ${escapeControl(line)}`)].join('\n');
 }
 
-/** The report as text lines, or as one JSON object. */
+/**
+ * The report as text lines, as one JSON object, or (`github`) as the text lines preceded by one workflow
+ * annotation per finding. The summary line is always the last one.
+ */
 export function renderReport(report: Report, stats: CheckOutcome['stats'], format: OutputFormat): string {
   if (format === 'json') return `${JSON.stringify({ ok: report.ok, findings: report.findings, stats })}\n`;
 
   const lines = report.findings.map(describeFinding);
   const errors = report.findings.filter((finding) => finding.severity === 'error').length;
   lines.push(report.ok ? `ai-guard: passed (${stats.files} files, ${stats.lines} lines)` : `ai-guard: failed with ${errors} errors`);
-  return `${lines.join('\n')}\n`;
+  const annotations = format === 'github' ? toAnnotations(report.findings) : [];
+  return `${[...annotations, ...lines].join('\n')}\n`;
 }
 
 /** What a command that could not run (exit code 2) prints, for an error thrown while checking. */
@@ -135,6 +151,8 @@ export async function collectReport(options: CheckOptions, deps: CheckDeps): Pro
   if (options.base !== undefined && (options.base === '' || options.base.startsWith('-'))) {
     throw new CheckFailure([`ai-guard: invalid base ref "${options.base}"`]);
   }
+
+  const jsonLabels = parseLabelsJson(options.approvalLabelsJson);
 
   const git = deps.git ?? createGit(deps.env);
   const root = await git.toplevel(deps.cwd);
@@ -172,7 +190,7 @@ export async function collectReport(options: CheckOptions, deps: CheckDeps): Pro
     throw new CheckFailure(['ai-guard: Could not understand the output of git diff']);
   }
 
-  const diffReport = evaluate({ config, files, approved: isApproved(options, deps.env, config) });
+  const diffReport = evaluate({ config, files, approved: isApproved(options, deps.env, config, jsonLabels) });
   const findings = [...diffReport.findings];
 
   if (options.noChecks !== true) {
